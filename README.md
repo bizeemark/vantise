@@ -14,9 +14,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TodesengelX/reolink-native-linux/actions/workflows/ci.yml"><img src="https://github.com/TodesengelX/reolink-native-linux/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/TodesengelX/reolink-native-linux/releases/latest"><img src="https://img.shields.io/github/v/release/TodesengelX/reolink-native-linux" alt="Latest release"></a>
-  <a href="https://github.com/TodesengelX/reolink-native-linux/releases"><img src="https://img.shields.io/github/downloads/TodesengelX/reolink-native-linux/total" alt="Downloads"></a>
+  <a href="https://github.com/bizeemark/vantise/actions/workflows/ci.yml"><img src="https://github.com/bizeemark/vantise/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/bizeemark/vantise/releases/latest"><img src="https://img.shields.io/github/v/release/bizeemark/vantise" alt="Latest release"></a>
+  <a href="https://github.com/bizeemark/vantise/releases"><img src="https://img.shields.io/github/downloads/bizeemark/vantise/total" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -71,7 +71,7 @@ The AppImage needs a 2024-or-newer distribution (glibc 2.38 or later): Ubuntu 24
 Install from Vantise's Flatpak repo, so that `flatpak update` (and Discover or GNOME Software) keeps it up to date:
 
 ```sh
-flatpak install --user https://bizeemark.github.io/reolink-native-linux/vantise.flatpakref
+flatpak install --user https://bizeemark.github.io/vantise/vantise.flatpakref
 flatpak run io.github.bizeemark.Vantise
 ```
 
@@ -82,8 +82,8 @@ Each release is also attached to [Releases](../../releases) as a single `.flatpa
 Not on the AUR yet — build from the repo's PKGBUILD:
 
 ```sh
-git clone https://github.com/bizeemark/reolink-native-linux.git
-cd reolink-native-linux/packaging/aur && makepkg -si
+git clone https://github.com/bizeemark/vantise.git
+cd vantise/packaging/aur && makepkg -si
 ```
 
 ### Build from source

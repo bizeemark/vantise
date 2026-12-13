@@ -19,7 +19,7 @@ namespace rl {
 
 // The published repo: this fork, so it never offers the original app as an
 // update. Releases are tagged vX.Y.Z with an x86_64 .AppImage asset.
-static constexpr auto kRepo = "bizeemark/reolink-native-linux";
+static constexpr auto kRepo = "bizeemark/vantise";
 static constexpr qint64 kMinAppImageBytes = 1'000'000; // sanity floor for a good download
 
 static QList<int> versionParts(QString v)

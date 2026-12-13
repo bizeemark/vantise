@@ -12,7 +12,7 @@ While the project is pre-1.0, minor versions may still change behaviour.
 
 - **A Flatpak repo with updates.** Each release is published to a signed
   Flatpak repo on GitHub Pages. Installed from it
-  (`flatpak install --user https://bizeemark.github.io/reolink-native-linux/vantise.flatpakref`),
+  (`flatpak install --user https://bizeemark.github.io/vantise/vantise.flatpakref`),
   Vantise updates with `flatpak update` or a software centre such as
   Discover. In a Flatpak, the update banner says so instead of offering a
   download.

@@ -50,7 +50,7 @@ cat > "$site/vantise.flatpakrepo" <<EOF
 [Flatpak Repo]
 Title=Vantise
 Url=$url/repo/
-Homepage=https://github.com/bizeemark/reolink-native-linux
+Homepage=https://github.com/bizeemark/vantise
 Comment=Vantise releases
 DefaultBranch=$branch
 GPGKey=$gpgkey
@@ -79,6 +79,6 @@ code,pre{background:#f2f2f2;border-radius:4px;padding:.1em .3em}pre{padding:.8em
 <p>Or add the repo, then install from it:</p>
 <pre>flatpak remote-add --user --if-not-exists vantise $url/vantise.flatpakrepo
 flatpak install --user vantise $app</pre>
-<p>Releases and source: <a href="https://github.com/bizeemark/reolink-native-linux">github.com/bizeemark/reolink-native-linux</a></p>
+<p>Releases and source: <a href="https://github.com/bizeemark/vantise">github.com/bizeemark/vantise</a></p>
 EOF
 echo "published ${refs[*]} to $repo"

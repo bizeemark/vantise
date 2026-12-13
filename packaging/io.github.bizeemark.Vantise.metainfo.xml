@@ -17,8 +17,8 @@
     <p>Based on reolink-native-linux by TodesengelX. Not affiliated with or endorsed by Reolink.</p>
   </description>
   <launchable type="desktop-id">io.github.bizeemark.Vantise.desktop</launchable>
-  <url type="homepage">https://github.com/bizeemark/reolink-native-linux</url>
-  <url type="bugtracker">https://github.com/bizeemark/reolink-native-linux/issues</url>
+  <url type="homepage">https://github.com/bizeemark/vantise</url>
+  <url type="bugtracker">https://github.com/bizeemark/vantise/issues</url>
   <developer id="io.github.bizeemark">
     <name>Vantise contributors</name>
   </developer>
