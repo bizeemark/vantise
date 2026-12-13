@@ -29,6 +29,9 @@ if [ ! -f "$repo/config" ]; then
         find "$repo/refs/heads" -type f -delete
     fi
 fi
+# A repo restored from the gh-pages branch lacks OSTree's empty folders (git
+# keeps no empty directories), and flatpak build-update-repo fails without them.
+mkdir -p "$repo"/{objects,refs/heads,refs/mirrors,refs/remotes,state,tmp/cache,extensions}
 
 refs=()
 for kind in "app/$app" "runtime/$app.Locale"; do

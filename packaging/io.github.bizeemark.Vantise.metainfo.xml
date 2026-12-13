@@ -28,6 +28,9 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.5.4" date="2026-12-13">
+      <description><p>Publishes 0.5.3's zoom-toward-the-pointer change to the Flatpak repo, which a release-script fault had kept out.</p></description>
+    </release>
     <release version="0.5.3" date="2026-12-13">
       <description><p>Scrolling to zoom into a video now zooms toward the mouse pointer instead of the centre of the picture.</p></description>
     </release>

@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.5.4] — 2026-12-13
+
+### Fixed
+
+- **0.5.3 missing from the Flatpak repo.** Publishing a second release
+  restored the repo from the gh-pages branch without OSTree's empty
+  folders, which git doesn't keep, and updating the repo failed. They're
+  recreated before publishing now. 0.5.4 is 0.5.3 plus this fix.
+
 ## [0.5.3] — 2026-12-13
 
 ### Changed
