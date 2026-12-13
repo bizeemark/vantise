@@ -1459,8 +1459,8 @@ Item {
                 // momentarily refuse the playback stream.
                 StreamPlayer { id: player; videoSink: video.videoSink; retryOnError: true
                                speed: page.playSpeed
-                               // Sound only at 1x: sped-up audio is noise and overruns the buffer.
-                               audioEnabled: page.audioOn && page.paneCount === 1 && page.playSpeed === 1
+                               // Above 1x the sound is sped up too, at its own pitch.
+                               audioEnabled: page.audioOn && page.paneCount === 1
                                // Its first frame is on screen: the picture is this selection's.
                                onStateChanged: if (state === StreamPlayer.Streaming) page._picKey = page._selKey }
 
@@ -1940,13 +1940,12 @@ Item {
                            : qsTr("Mute")
                     onActivated: page.audioOn = !page.audioOn
                 }
-                // Playback speed: 1x, 2x, 4x, 8x, 10x, 16x. Sound plays at 1x only.
+                // Playback speed: 1x, 2x, 4x, 8x, 10x, 16x (sound sped up to match).
                 Ctl {
                     id: speedCtl
                     width: 46
                     glyph: page.playSpeed + "\u00D7"
-                    tip: page.playSpeed === 1 ? qsTr("Playback speed")
-                                              : qsTr("Playback speed (sound off above 1\u00D7)")
+                    tip: qsTr("Playback speed")
                     onActivated: speedMenu.popup(speedCtl, 0, -speedMenu.implicitHeight)
                     ThemedMenu {
                         id: speedMenu

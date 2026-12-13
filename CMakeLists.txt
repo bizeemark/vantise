@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(vantise
-    VERSION 0.4.10
+    VERSION 0.4.11
     DESCRIPTION "Vantise: live view and playback for Reolink cameras and NVRs"
     LANGUAGES CXX)
 
@@ -47,6 +47,7 @@ add_library(reolink_core STATIC
     src/device/DeviceDiscovery.h src/device/DeviceDiscovery.cpp
     src/device/EventManager.h src/device/EventManager.cpp
     src/media/StreamPlayer.h src/media/StreamPlayer.cpp
+    src/media/TimeStretch.h src/media/TimeStretch.cpp
     src/media/ClipExporter.h src/media/ClipExporter.cpp
     src/media/BcMediaParser.h src/media/BcMediaParser.cpp
 )

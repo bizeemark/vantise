@@ -1,4 +1,5 @@
 #include "StreamPlayer.h"
+#include "TimeStretch.h"
 
 #include "core/Log.h"
 #include "core/Paths.h"
@@ -19,6 +20,7 @@
 #include <QVideoFrame>
 #include <QVideoFrameFormat>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -335,10 +337,13 @@ struct AudioDecoder {
     AVFrame *frame = nullptr;
     int outRate = 0;
     int outChannels = 0;
-    AVSampleFormat outFmt = AV_SAMPLE_FMT_S16;
-    int bytesPerSample = 2;
+    AVSampleFormat outFmt = AV_SAMPLE_FMT_S16; // what the audio output takes
     bool swrFailed = false;
-    std::vector<uint8_t> out;
+    std::vector<float> pcm;       // resampled, before any speed-up
+    std::vector<float> fast;      // sped up (above 1x)
+    std::vector<int16_t> s16;
+    TimeStretch stretch;
+    bool stretching = false;
 
     ~AudioDecoder()
     {
@@ -368,11 +373,13 @@ struct AudioDecoder {
         outRate = f.sampleRate();
         outChannels = f.channelCount();
         outFmt = f.sampleFormat() == QAudioFormat::Float ? AV_SAMPLE_FMT_FLT : AV_SAMPLE_FMT_S16;
-        bytesPerSample = av_get_bytes_per_sample(outFmt);
+        stretch.configure(outRate, outChannels);
         return frame != nullptr;
     }
 
-    void decode(const AVPacket *pkt, AudioRing &ring)
+    // speed: the playback speed. Above 1x the sound is sped up to match,
+    // keeping its pitch (TimeStretch).
+    void decode(const AVPacket *pkt, AudioRing &ring, double speed = 1.0)
     {
         if (avcodec_send_packet(dec, pkt) < 0)
             return;
@@ -384,7 +391,8 @@ struct AudioDecoder {
                 else
                     av_channel_layout_copy(&inLayout, &frame->ch_layout);
                 av_channel_layout_default(&outLayout, outChannels);
-                if (swr_alloc_set_opts2(&swr, &outLayout, outFmt, outRate, &inLayout,
+                // Float in between, for the speed-up; converted for the output below.
+                if (swr_alloc_set_opts2(&swr, &outLayout, AV_SAMPLE_FMT_FLT, outRate, &inLayout,
                                         static_cast<AVSampleFormat>(frame->format),
                                         frame->sample_rate, 0, nullptr) < 0
                     || swr_init(swr) < 0) {
@@ -399,17 +407,44 @@ struct AudioDecoder {
             }
             if (swr) {
                 const int maxOut = swr_get_out_samples(swr, frame->nb_samples);
-                out.resize(static_cast<size_t>(qMax(0, maxOut)) * outChannels * bytesPerSample);
-                uint8_t *o = out.data();
+                pcm.resize(static_cast<size_t>(qMax(0, maxOut)) * outChannels);
+                auto *o = reinterpret_cast<uint8_t *>(pcm.data());
                 const int n = swr_convert(swr, &o, maxOut,
                                           const_cast<const uint8_t **>(frame->extended_data),
                                           frame->nb_samples);
                 if (n > 0)
-                    ring.push(reinterpret_cast<const char *>(out.data()),
-                              static_cast<qsizetype>(n) * outChannels * bytesPerSample);
+                    push(pcm.data(), n, speed, ring);
             }
             av_frame_unref(frame);
         }
+    }
+
+    void push(const float *samples, int frames, double speed, AudioRing &ring)
+    {
+        const bool faster = speed > 1.01;
+        if (faster != stretching) {
+            stretch.reset(); // a fresh start at each change of speed mode
+            stretching = faster;
+        }
+        if (faster) {
+            fast.clear();
+            stretch.process(samples, frames, speed, fast);
+            samples = fast.data();
+            frames = static_cast<int>(fast.size() / static_cast<size_t>(outChannels));
+            if (frames == 0)
+                return;
+        }
+        const size_t count = static_cast<size_t>(frames) * outChannels;
+        if (outFmt == AV_SAMPLE_FMT_FLT) {
+            ring.push(reinterpret_cast<const char *>(samples),
+                      static_cast<qsizetype>(count * sizeof(float)));
+            return;
+        }
+        s16.resize(count);
+        for (size_t i = 0; i < count; ++i)
+            s16[i] = static_cast<int16_t>(std::lrint(std::clamp(samples[i], -1.0f, 1.0f) * 32767.0f));
+        ring.push(reinterpret_cast<const char *>(s16.data()),
+                  static_cast<qsizetype>(count * sizeof(int16_t)));
     }
 };
 
@@ -1184,7 +1219,7 @@ bool runSession(const std::shared_ptr<Session> &s)
                 && av_rescale_q(packet->pts, fmt->streams[audioIndex]->time_base,
                                 AVRational{1, 1000000}) < skipBeforeUs;
             if (s->audioEnabled.load(std::memory_order_relaxed) && !beforeStart)
-                audio.decode(packet, *s->audioRing);
+                audio.decode(packet, *s->audioRing, s->speed.load(std::memory_order_relaxed));
             av_packet_unref(packet);
             continue;
         }
@@ -1435,7 +1470,7 @@ public:
             if (outSize > 0) {
                 pkt->data = out;
                 pkt->size = outSize;
-                m_dec.decode(pkt, *s->audioRing);
+                m_dec.decode(pkt, *s->audioRing, s->speed.load(std::memory_order_relaxed));
             }
         }
         av_packet_free(&pkt);

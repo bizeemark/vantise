@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.4.11] — 2026-12-13
+
+### Changed
+
+- **Sound at every playback speed.** Above 1x the sound used to be
+  turned off. It now plays sped up to match the picture, at its normal
+  pitch (voices don't go high), in single view and from the listened-to
+  pane of the grid.
+
 ## [0.4.10] — 2026-12-13
 
 ### Changed

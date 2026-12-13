@@ -3,6 +3,7 @@
 #include "core/NasLibrary.h"
 #include "device/DeviceManager.h"
 #include "media/StreamPlayer.h"
+#include "media/TimeStretch.h"
 
 #include <QDir>
 #include <QFile>
@@ -275,6 +276,42 @@ private slots:
             QVERIFY(!QFile::exists(dir.filePath("share/porch/2026/12/13/Porch_00_20261213153004.jpg")));
             QVERIFY(QFile::exists(dir.filePath("share/porch/2026/12/13/Porch_00_20261213160000.mp4")));
             QCOMPARE(deleted.count(), 1);
+        }
+    }
+
+    // Sped-up sound is shorter by the speed and keeps its pitch: a 440 Hz
+    // tone stays 440 Hz (counted by its upward zero crossings).
+    void stretchesAudioKeepingPitch()
+    {
+        const int rate = 48000;
+        const int frames = rate * 4; // 4 s, stereo
+        std::vector<float> tone(static_cast<size_t>(frames) * 2);
+        for (int i = 0; i < frames; ++i)
+            tone[size_t(i) * 2] = tone[size_t(i) * 2 + 1] =
+                0.5f * float(std::sin(2 * M_PI * 440.0 * i / rate));
+        for (double speed : {2.0, 4.0, 16.0}) {
+            TimeStretch ts;
+            ts.configure(rate, 2);
+            std::vector<float> out;
+            // Fed in 1024-frame pieces, as decoded audio arrives.
+            for (int at = 0; at < frames; at += 1024)
+                ts.process(tone.data() + size_t(at) * 2, qMin(1024, frames - at), speed, out);
+            const double seconds = double(out.size() / 2) / rate;
+            QVERIFY2(qAbs(seconds - 4.0 / speed) < 0.06 + 0.03 * speed,
+                     qPrintable(QString("%1x: %2 s").arg(speed).arg(seconds)));
+            int crossings = 0;
+            float peak = 0, step = 0;
+            for (size_t i = 2; i < out.size(); i += 2) {
+                if (out[i - 2] < 0 && out[i] >= 0)
+                    ++crossings;
+                peak = qMax(peak, qAbs(out[i]));
+                step = qMax(step, qAbs(out[i] - out[i - 2]));
+            }
+            // No clicks where windows join: the tone moves at most ~0.03 a sample.
+            QVERIFY2(step < 0.08f, qPrintable(QString("%1x: jump %2").arg(speed).arg(step)));
+            const double hz = crossings / seconds;
+            QVERIFY2(qAbs(hz - 440) < 15, qPrintable(QString("%1x: %2 Hz").arg(speed).arg(hz)));
+            QVERIFY2(peak > 0.4f && peak < 0.6f, qPrintable(QString("%1x: peak %2").arg(speed).arg(peak)));
         }
     }
 

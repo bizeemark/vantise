@@ -208,7 +208,7 @@ Rectangle {
     // momentarily refuse a playback stream while others are opening.
     StreamPlayer { id: player; videoSink: video.videoSink; retryOnError: true
                    speed: root.speed
-                   audioEnabled: root.audioOn && root.speed === 1 }
+                   audioEnabled: root.audioOn }
     // If FLV never gets past Connecting (some firmware accepts TLS and then
     // stalls), do not leave the pane spinning forever: fall back to Baichuan.
     Timer {

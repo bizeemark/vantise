@@ -28,6 +28,9 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.4.11" date="2026-12-13">
+      <description><p>Recordings keep their sound at 2x and faster: the audio is sped up to match, at its normal pitch.</p></description>
+    </release>
     <release version="0.4.10" date="2026-12-13">
       <description><p>For a camera with no onboard storage, Playback's Onboard side is faded out and can't be picked, and its recordings play from remote storage.</p></description>
     </release>
