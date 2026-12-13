@@ -28,6 +28,12 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.4.6" date="2026-12-13">
+      <description><p>Settings → Storage is split into Onboard storage (the camera's or NVR's own drives) and Remote storage.</p></description>
+    </release>
+    <release version="0.4.5" date="2026-12-13">
+      <description><p>Remote storage is set per camera in Settings → Storage: each camera has its own folder (a mounted NAS share or any folder), and a folder layout for cameras that name their date folders differently from Reolink, such as 2026/dec/13.</p></description>
+    </release>
     <release version="0.4.4" date="2026-12-11">
       <description><p>At high playback speeds, the progress slider and the timeline's playhead follow the picture of a NAS clip instead of running ahead of it.</p></description>
     </release>

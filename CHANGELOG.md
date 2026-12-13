@@ -6,6 +6,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.4.6] — 2026-12-13
+
+### Changed
+
+- **Settings → Storage has two sections.** Onboard storage holds the
+  camera's (or NVR's) own drives and formatting them; Remote storage
+  sits below it.
+
+## [0.4.5] — 2026-12-13
+
+### Changed
+
+- **Remote storage, per camera.** The single NAS folder on the Playback
+  page is now each camera's own **Remote storage** setting, under
+  Settings → Storage. Pick the camera's folder, or a folder holding
+  several cameras' folders (the one named after the camera is used).
+  The card shows an example path and how many recordings it finds.
+  An existing NAS folder is carried over to every camera. Playback's
+  source button and the Events filter now say Remote storage and
+  Recordings.
+
+### Added
+
+- **Folder layouts.** Cameras that file clips differently from Reolink's
+  `2026/12/13` can use a custom layout such as `{YYYY}/{mon}/{DD}`
+  (`2026/dec/13`), with tokens for year, month number or name, day and
+  hour, or none at all for clips kept in one folder. Clip names other
+  than Reolink's are read too, from the first date and time in them
+  (`20261213_153000`, `2026-12-13 15-30-00`, …).
+
 ## [0.4.4] — 2026-12-11
 
 ### Fixed

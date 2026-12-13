@@ -50,7 +50,6 @@ EventManager::EventManager(Database *db, DeviceManager *devices, QObject *parent
     m_mergeSeconds = settings.value(QStringLiteral("events/mergeSeconds"), 60).toInt();
     m_motionEvents = settings.value(QStringLiteral("events/motion"), true).toBool();
     m_retentionDays = settings.value(QStringLiteral("events/retentionDays"), 7).toInt();
-    m_nasFolder = settings.value(QStringLiteral("playback/nasFolder")).toString();
     m_nasClearedAt = settings.value(QStringLiteral("events/nasClearedAt"), 0).toLongLong();
     m_db->trimEvents(kMaxEvents);   // enforce the cap on any pre-existing history
     purgeExpired();                 // and the age limit
@@ -78,6 +77,7 @@ EventManager::EventManager(Database *db, DeviceManager *devices, QObject *parent
     connect(m_devices, &QAbstractItemModel::modelReset, this, &EventManager::rescanNas);
     connect(m_devices, &QAbstractItemModel::rowsInserted, this, &EventManager::rescanNas);
     connect(m_devices, &QAbstractItemModel::rowsRemoved, this, &EventManager::rescanNas);
+    connect(m_devices, &DeviceManager::remoteStorageChanged, this, &EventManager::rescanNas);
 
     // Test hook: RL_MOCK_EVENTS seeds in-memory events (no DB writes) so the
     // inbox UI can be verified without cameras.
@@ -428,24 +428,8 @@ void EventManager::enforceCap()
     reload();
 }
 
-void EventManager::setNasFolder(const QString &folder)
-{
-    if (m_nasFolder == folder)
-        return;
-    m_nasFolder = folder;
-    emit nasFolderChanged();
-    rescanNas();
-}
-
 void EventManager::rescanNas()
 {
-    if (m_nasFolder.isEmpty()) {
-        if (!m_nas.isEmpty()) {
-            m_nas.clear();
-            reload();
-        }
-        return;
-    }
     if (m_nasScanning) {
         m_nasRescan = true;
         return;
@@ -454,32 +438,41 @@ void EventManager::rescanNas()
         qint64 hostId;
         int channel;
         QString name;
+        QString folder;
+        QString layout;
     };
     QVector<Camera> cameras;
     for (int row = 0; row < m_devices->rowCount(); ++row) {
         const QVariantMap info = m_devices->cameraInfo(row);
         const QString name = info.value(QStringLiteral("name")).toString();
-        if (!name.isEmpty())
+        const QString folder = m_devices->remoteFolderAt(row);
+        if (!name.isEmpty() && !folder.isEmpty())
             cameras.append({info.value(QStringLiteral("hostId")).toLongLong(),
-                            info.value(QStringLiteral("channel")).toInt(), name});
+                            info.value(QStringLiteral("channel")).toInt(), name, folder,
+                            m_devices->remoteLayoutAt(row)});
     }
-    if (cameras.isEmpty())
+    if (cameras.isEmpty()) {
+        if (!m_nas.isEmpty()) {
+            m_nas.clear();
+            reload();
+        }
         return;
+    }
     m_nasScanning = true;
     const int days = m_retentionDays > 0 ? qMin(m_retentionDays, kNasDaysWhenUnlimited)
                                          : kNasDaysWhenUnlimited;
-    const QString root = m_nasFolder;
+    const int revision = m_devices->remoteStorageRevision();
     QPointer<EventManager> self(this);
     // Listing a share can take a moment over the network: off the GUI thread.
-    (void)QtConcurrent::run([self, root, cameras, days] {
+    (void)QtConcurrent::run([self, revision, cameras, days] {
         QVector<EventRecord> out;
         const QDate today = QDate::currentDate();
         for (const Camera &cam : cameras) {
-            const QString folder = nas::cameraFolder(root, cam.name);
+            const QString folder = nas::resolveFolder(cam.folder, cam.name);
             if (folder.isEmpty())
                 continue;
             for (int d = 0; d < days; ++d) {
-                for (const nas::Clip &c : nas::clipsOn(folder, today.addDays(-d))) {
+                for (const nas::Clip &c : nas::clipsOn(folder, today.addDays(-d), cam.layout)) {
                     EventRecord r;
                     r.hostId = cam.hostId;
                     r.channel = cam.channel;
@@ -499,18 +492,19 @@ void EventManager::rescanNas()
         if (out.size() > kMaxNasEvents)
             out.resize(kMaxNasEvents);
         QMetaObject::invokeMethod(
-            qApp, [self, root, out] {
+            qApp, [self, revision, out] {
                 if (self)
-                    self->applyNasScan(root, out);
+                    self->applyNasScan(revision, out);
             },
             Qt::QueuedConnection);
     });
 }
 
-void EventManager::applyNasScan(const QString &folder, const QVector<EventRecord> &events)
+void EventManager::applyNasScan(int revision, const QVector<EventRecord> &events)
 {
     m_nasScanning = false;
-    if (folder == m_nasFolder) {
+    const bool current = revision == m_devices->remoteStorageRevision();
+    if (current) {
         // Unchanged since the last scan: leave the list (and its scroll) alone.
         bool same = events.size() == m_nas.size();
         for (int i = 0; same && i < events.size(); ++i)
@@ -518,12 +512,12 @@ void EventManager::applyNasScan(const QString &folder, const QVector<EventRecord
                    && events[i].channel == m_nas[i].channel
                    && events[i].thumbnail == m_nas[i].thumbnail;
         if (!same) {
-            qCInfo(lcCore).noquote() << "events:" << events.size() << "clips on the NAS in" << folder;
+            qCInfo(lcCore).noquote() << "events:" << events.size() << "clips in remote storage";
             m_nas = events;
             reload();
         }
     }
-    if (m_nasRescan || folder != m_nasFolder) {
+    if (m_nasRescan || !current) {
         m_nasRescan = false;
         rescanNas();
     }

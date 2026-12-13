@@ -248,6 +248,10 @@ DeviceManager::~DeviceManager()
     // the rest, so no job outlives this object.
     m_ptzLinks.clear();
     m_pending.waitForFinished();
+    // The old single NAS folder now lives on with each camera (by now every
+    // NVR channel has been listed, and read its copy).
+    if (m_remoteMigrated)
+        QSettings().remove(QStringLiteral("playback/nasFolder"));
 }
 
 static QString detKey(qint64 hostId, int channel)

@@ -23,6 +23,8 @@ Rectangle {
         width: parent.width
         spacing: 0
         ColumnLayout {
+            // No header for a card with neither (its section heading names it).
+            visible: card.title.length > 0 || card.description.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: 20
             Layout.rightMargin: 20

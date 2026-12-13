@@ -2,6 +2,7 @@ import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.impl // IconImage: tinted Material Symbols
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import ReolinkApp
 import ReolinkApp.Core
@@ -627,7 +628,9 @@ Item {
                 Loader {
                     Layout.fillWidth: true
                     sourceComponent: {
-                        if (page.scopeOf(page.category) !== "app" && (page.deviceRow < 0 || page.isStream))
+                        // A stream has no device settings, but can have remote storage.
+                        if (page.scopeOf(page.category) !== "app"
+                            && (page.deviceRow < 0 || (page.isStream && page.category !== "storage")))
                             return noDevicePanel;
                         switch (page.category) {
                         case "image": return imagePanel;
@@ -989,6 +992,150 @@ Item {
             background: Rectangle { radius: 8; color: Theme.surfaceAlt
                                     border.color: parent.activeFocus ? Theme.accent : Theme.border }
             onEditingFinished: if (text !== tr.value) tr.commit(text)
+        }
+    }
+
+    // A heading over a group of cards in one section (Storage: Onboard / Remote).
+    component SectionHeading: ColumnLayout {
+        property alias text: headText.text
+        property alias hint: headHint.text
+        Layout.fillWidth: true
+        Layout.bottomMargin: -6
+        spacing: 3
+        Text { id: headText; color: Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold }
+        Text { id: headHint; Layout.fillWidth: true; visible: text.length > 0
+               color: Theme.textMuted; font.pixelSize: 13; wrapMode: Text.WordWrap }
+    }
+
+    // Remote storage: the folder on this computer (a mounted NAS share, any
+    // directory) this camera's clips are read from for Playback and Events,
+    // and how the folders under it are named by date. Vantise's own setting,
+    // kept per camera; nothing is sent to the camera.
+    component RemoteStorageCard: SettingsCard {
+        id: rs
+        readonly property int row: page.deviceRow
+        readonly property int rev: Devices.remoteStorageRevision
+        readonly property string folder: (rs.rev, rs.row >= 0) ? Devices.remoteFolderAt(rs.row) : ""
+        readonly property string layout: (rs.rev, rs.row >= 0) ? Devices.remoteLayoutAt(rs.row) : ""
+        readonly property string reolink: Devices.reolinkLayout()
+        // "Custom" picked: shows the pattern field, even before one is typed.
+        property bool customOn: rs.layout !== rs.reolink
+        onLayoutChanged: { rs.customOn = rs.layout !== rs.reolink; recheck(); }
+        property string draft: rs.layout
+        readonly property string example: Devices.remoteLayoutExample(rs.row, rs.customOn ? rs.draft : rs.reolink)
+        // The last check: { folder, clips, newest, problem }, or null while it runs.
+        property var found: null
+        function recheck() {
+            rs.found = null;
+            if (rs.folder !== "")
+                Devices.checkRemoteStorage(rs.row);
+        }
+        onFolderChanged: recheck()
+        Component.onCompleted: recheck()
+        Connections {
+            target: Devices
+            function onRemoteStorageChecked(row, folder, clips, newest, problem) {
+                if (row === rs.row)
+                    rs.found = { folder: folder, clips: clips, newest: newest, problem: problem };
+            }
+        }
+
+
+        FolderDialog {
+            id: remoteDialog
+            title: qsTr("Remote storage folder for %1").arg(page.cameraName)
+            currentFolder: rs.folder !== "" ? "file://" + rs.folder
+                           : StandardPaths.writableLocation(StandardPaths.HomeLocation)
+            onAccepted: Devices.setRemoteFolderAt(rs.row,
+                decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, "")))
+        }
+
+        SettingsItem {
+            label: qsTr("Folder")
+            hint: rs.folder !== "" ? rs.folder
+                : qsTr("Where the share is mounted, or any folder the clips are copied to. A folder holding several cameras' folders works too: the one named after this camera is used.")
+            ActionButton {
+                visible: rs.folder !== ""
+                text: qsTr("Remove")
+                onClicked: Devices.setRemoteFolderAt(rs.row, "")
+            }
+            ActionButton {
+                text: rs.folder !== "" ? qsTr("Change…") : qsTr("Choose…")
+                primary: rs.folder === ""
+                onClicked: remoteDialog.open()
+            }
+        }
+        EnumRow {
+            visible: rs.folder !== ""
+            label: qsTr("Folder layout")
+            hint: qsTr("How the folders inside the camera's folder are named by date.")
+            options: ["reolink", "custom"]
+            labels: [qsTr("Reolink (year/month/day)"), qsTr("Custom")]
+            value: rs.customOn ? "custom" : "reolink"
+            onCommit: (v) => {
+                if (v === "reolink") {
+                    rs.customOn = false;
+                    Devices.setRemoteLayoutAt(rs.row, rs.reolink);
+                } else {
+                    rs.customOn = true;
+                    rs.draft = rs.layout;
+                }
+            }
+        }
+        SettingsItem {
+            visible: rs.folder !== "" && rs.customOn
+            label: qsTr("Custom layout")
+            hint: qsTr("Folders under the camera's folder, with {YYYY} {YY} year, {MM} {M} month number, {mon} {Mon} {month} {Month} month name, {DD} {D} day, {HH} {H} hour. Empty: the clips sit in the camera's folder.")
+            controlWidth: 300
+            TextField {
+                id: layoutField
+                Layout.fillWidth: true
+                text: rs.layout
+                color: rs.example !== "" ? Theme.text : Theme.dangerText
+                font.pixelSize: 13
+                font.family: "monospace"
+                leftPadding: 12
+                placeholderText: "{YYYY}/{mon}/{DD}"
+                Accessible.name: qsTr("Custom layout")
+                background: Rectangle { radius: 8; color: Theme.surfaceAlt
+                                        border.color: rs.example === "" ? Theme.dangerBorder
+                                                    : parent.activeFocus ? Theme.accent : Theme.border }
+                onTextChanged: rs.draft = text
+                onEditingFinished: if (rs.example !== "") Devices.setRemoteLayoutAt(rs.row, text)
+            }
+        }
+        SettingsItem {
+            visible: rs.folder !== ""
+            label: qsTr("Example")
+            hint: rs.example !== "" ? qsTr("A clip from 3:30 PM on December 13 would be read from")
+                                    : qsTr("Only the names in braces listed above can be used.")
+            hintIsWarning: rs.example === ""
+            controlWidth: 300
+            Text {
+                Layout.fillWidth: true
+                text: rs.example !== "" ? rs.example : "—"
+                color: Theme.textSoft
+                font.pixelSize: 12
+                font.family: "monospace"
+                wrapMode: Text.WrapAnywhere
+                horizontalAlignment: Text.AlignRight
+            }
+        }
+        SettingsItem {
+            visible: rs.folder !== ""
+            label: qsTr("Recordings found")
+            hintIsWarning: rs.found !== null && (rs.found.problem !== "" || rs.found.clips === 0)
+            hint: rs.found === null ? qsTr("Looking…")
+                : rs.found.problem !== "" ? rs.found.problem
+                : rs.found.clips === 0 ? qsTr("None in the last 31 days. Check the folder and layout.")
+                : qsTr("%n in the last 31 days, newest %1", "", rs.found.clips)
+                      .arg(rs.found.newest.toLocaleString(Qt.locale(), Locale.ShortFormat))
+                  + (rs.found.folder !== rs.folder ? "\n" + qsTr("Read from %1").arg(rs.found.folder) : "")
+            ActionButton {
+                text: qsTr("Check again")
+                enabled: rs.found !== null
+                onClicked: rs.recheck()
+            }
         }
     }
 
@@ -1468,14 +1615,21 @@ Item {
         }
     }
 
-    // ---- Storage (GetHddInfo, Format) ----
+    // ---- Storage (GetHddInfo, Format; remote storage is Vantise's own) ----
     Component {
         id: storagePanel
         ColumnLayout {
             id: storage
             spacing: 16
-            readonly property var disks: page.val("GetHddInfo","HddInfo") || []
-            EmptyCard { visible: storage.disks.length === 0
+            readonly property var disks: page.isStream ? [] : (page.val("GetHddInfo","HddInfo") || [])
+            SectionHeading {
+                visible: !page.isStream
+                text: qsTr("Onboard storage")
+                hint: page.isNvr ? qsTr("The NVR's own drives, shared by all its cameras.")
+                                 : qsTr("The camera's own SD card or drive.")
+            }
+            EmptyCard { visible: storage.disks.length === 0 && !page.isStream
+                implicitHeight: 64
                 text: page.fetched ? qsTr("No drive reported.") : qsTr("Loading…") }
             Repeater {
                 model: storage.disks
@@ -1524,6 +1678,14 @@ Item {
                     }
                 }
             }
+            SectionHeading {
+                Layout.topMargin: page.isStream ? 0 : 12
+                text: qsTr("Remote storage")
+                hint: page.isNvr
+                    ? qsTr("Clips %1 saves to a NAS, FTP server or other storage, read from a folder on this computer for Playback and Events. Set for %1 only, not the NVR's other cameras.").arg(page.cameraName)
+                    : qsTr("Clips this camera saves to a NAS, FTP server or other storage, read from a folder on this computer for Playback and Events.")
+            }
+            RemoteStorageCard { }
         }
     }
     function cameraCount() {

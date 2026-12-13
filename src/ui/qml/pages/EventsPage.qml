@@ -232,7 +232,7 @@ Item {
                     { key: "pet", label: qsTr("Pet") },
                     { key: "visitor", label: qsTr("Visitor") },
                     { key: "motion", label: qsTr("Motion") },
-                    { key: "recording", label: qsTr("NAS recordings") }
+                    { key: "recording", label: qsTr("Recordings") }
                 ]
                 Rectangle {
                     required property var modelData

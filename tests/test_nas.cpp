@@ -90,14 +90,16 @@ private slots:
         touch(dir, "porch/2026/12/10/Porch_00_20261210161015.mp4");
         touch(dir, "porch/2026/12/10/Porch_00_20261210155746.mp4");
         touch(dir, "porch/2026/12/10/Porch_00_20261210161019.jpg");   // snapshot: ignored
-        touch(dir, "porch/2026/12/10/Porch_00_20261210203301_unreadable.mp4"); // bad name
-        touch(dir, "porch/2026/12/10/Porch_00_20261210220000unreadable.mp4");  // bad name
+        // Not Reolink's form, but a time is in the name: read as clips too.
+        touch(dir, "porch/2026/12/10/Porch_00_20261210203301_unreadable.mp4");
+        touch(dir, "porch/2026/12/10/Porch_00_20261210220000unreadable.mp4");
+        touch(dir, "porch/2026/12/10/Porch_00_2026121022.mp4");        // no time: skipped
         touch(dir, "porch/2026/12/09/Porch_00_20261209235958.mp4");   // crosses midnight
         touch(dir, "porch/2026/12/09/Porch_00_20261209120000.mp4");   // the day before only
         touch(dir, "porch/2026/12/11/Porch_00_20261211000500.mp4");   // the next day
 
         const auto clips = nas::clipsForDay(dir.filePath("porch"), QDate(2026, 12, 10), fakeProbe);
-        QCOMPARE(clips.size(), 3);
+        QCOMPARE(clips.size(), 5);
         QCOMPARE(clips[0].start, QDateTime(QDate(2026, 12, 9), QTime(23, 59, 58)));
         QCOMPARE(clips[0].duration, 20.0);
         QCOMPARE(clips[1].start, QDateTime(QDate(2026, 12, 10), QTime(15, 57, 46)));
@@ -167,6 +169,63 @@ private slots:
         QCOMPARE(nas::daysWithClips(dir.filePath("porch"), 2026, 12), (QList<int>{9, 10}));
         QCOMPARE(nas::daysWithClips(dir.filePath("porch"), 2026, 11), (QList<int>{30}));
         QCOMPARE(nas::daysWithClips(dir.filePath("porch"), 2026, 10), QList<int>());
+    }
+
+    void expandsLayouts()
+    {
+        const QDate d(2026, 12, 3);
+        QCOMPARE(nas::expandLayout(nas::kReolinkLayout, d), QStringLiteral("2026/12/03"));
+        QCOMPARE(nas::expandLayout("{YYYY}/{mon}/{DD}", d), QStringLiteral("2026/dec/03"));
+        QCOMPARE(nas::expandLayout("/{YY}-{M}-{D}/", d), QStringLiteral("26-12-3"));
+        QCOMPARE(nas::expandLayout("{Mon} {MON} {month} {Month} {MONTH}", d),
+                 QStringLiteral("Dec DEC december December DECEMBER"));
+        QCOMPARE(nas::expandLayout("{YYYY}{MM}{DD}/{HH}", d, 7), QStringLiteral("20261203/07"));
+        QVERIFY(nas::validLayout(""));
+        QVERIFY(nas::validLayout("{YYYY}/{mon}/{DD}"));
+        QVERIFY(!nas::validLayout("{YEAR}/{MM}"));
+        QVERIFY(!nas::validLayout("{YYYY/{MM}"));
+        QVERIFY(!nas::validLayout("../{YYYY}"));
+        QCOMPARE(nas::dayFolders("/c", d, "{YYYY}/{MM}/{DD}/{HH}").size(), 24);
+        QCOMPARE(nas::dayFolders("/c", d, ""), QStringList{"/c"});
+    }
+
+    void readsLooseClipNames()
+    {
+        QDateTime t;
+        QVERIFY(nas::clipStart("Porch_00_20261210161015.mp4", &t));
+        QCOMPARE(t, QDateTime(QDate(2026, 12, 10), QTime(16, 10, 15)));
+        QVERIFY(nas::clipStart("cam1_20261210_161015.mp4", &t));
+        QCOMPARE(t, QDateTime(QDate(2026, 12, 10), QTime(16, 10, 15)));
+        QVERIFY(nas::clipStart("Front 2026-12-10 16-10-15.MP4", &t));
+        QCOMPARE(t, QDateTime(QDate(2026, 12, 10), QTime(16, 10, 15)));
+        QVERIFY(!nas::clipStart("Porch_00_20261210161015.jpg", &t));
+        QVERIFY(!nas::clipStart("notes.mp4", &t));
+    }
+
+    void readsCustomLayouts()
+    {
+        QTemporaryDir dir;
+        // Month names, and a month folder shared by its days.
+        touch(dir, "porch/2026/dec/13/Porch_00_20261213153000.mp4");
+        touch(dir, "porch/2026/dec/13/Porch_00_20261213153004.jpg");
+        touch(dir, "porch/2026/dec/12/Porch_00_20261212235950.mp4");
+        touch(dir, "month/2026-12/a_20261213_090000.mp4");
+        touch(dir, "month/2026-12/a_20261214_090000.mp4");
+        const QString named = "{YYYY}/{mon}/{DD}";
+        const auto clips = nas::clipsForDay(dir.filePath("porch"), QDate(2026, 12, 13), fakeProbe,
+                                            named);
+        QCOMPARE(clips.size(), 2); // the one from 23:59:50 runs past midnight
+        QVERIFY(clips[1].snapshot.endsWith("153004.jpg"));
+        QCOMPARE(nas::daysWithClips(dir.filePath("porch"), 2026, 12, named),
+                 (QList<int>{12, 13}));
+        QCOMPARE(nas::clipsOn(dir.filePath("month"), QDate(2026, 12, 13), "{YYYY}-{MM}").size(), 1);
+        QCOMPARE(nas::clipsInMonth(dir.filePath("month"), 2026, 12, "{YYYY}-{MM}").size(), 2);
+        QCOMPARE(nas::daysWithClips(dir.filePath("month"), 2026, 12, "{YYYY}-{MM}"),
+                 (QList<int>{13, 14}));
+        // A folder holding several cameras' folders, or the camera's own.
+        QCOMPARE(nas::resolveFolder(dir.path(), "Porch"), dir.filePath("porch"));
+        QCOMPARE(nas::resolveFolder(dir.filePath("month"), "Garage"), dir.filePath("month"));
+        QCOMPARE(nas::resolveFolder(dir.filePath("missing"), "Porch"), QString());
     }
 
     // The real FFmpeg probe, against a real clip when the sample set is around.

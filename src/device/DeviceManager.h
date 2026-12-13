@@ -49,6 +49,8 @@ class DeviceManager : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    // Bumps whenever a camera's remote storage folder or layout changes.
+    Q_PROPERTY(int remoteStorageRevision READ remoteStorageRevision NOTIFY remoteStorageChanged)
 
 public:
     enum Role {
@@ -208,20 +210,36 @@ public:
     // The day's detections from the device's own index (Baichuan alarm search):
     // reports alarmEventsFound with [{ start, end, kinds }], seconds into the day.
     Q_INVOKABLE void searchAlarmEvents(int row, int year, int month, int day);
-    // Playback from clips the camera saved to a NAS share, read from `root`
-    // (the share mounted as a folder; see core/NasLibrary.h). The camera's
-    // folder under root is found by its name. searchNasRecordings reports
+    // Remote storage: a folder on this computer (a mounted NAS share, any
+    // directory) where a camera's clips are, set per camera (hostId:channel)
+    // in Settings → Storage. `folder` may be the camera's own folder or one
+    // holding several cameras' folders (the one named after the camera is
+    // used). `layout` is how the folders under it are named by date (see
+    // core/NasLibrary.h; "" = Reolink's {YYYY}/{MM}/{DD}).
+    int remoteStorageRevision() const { return m_remoteRevision; }
+    Q_INVOKABLE QString remoteFolderAt(int row);
+    Q_INVOKABLE void setRemoteFolderAt(int row, const QString &folder);
+    Q_INVOKABLE QString remoteLayoutAt(int row);
+    Q_INVOKABLE void setRemoteLayoutAt(int row, const QString &layout);
+    Q_INVOKABLE bool hasRemoteStorageAt(int row) { return !remoteFolderAt(row).isEmpty(); }
+    // Reolink's layout, and an example path for a layout ("" if it isn't valid).
+    Q_INVOKABLE QString reolinkLayout() const;
+    Q_INVOKABLE QString remoteLayoutExample(int row, const QString &layout) const;
+    // Looks for the camera's clips over the last 31 days with its folder and
+    // layout: reports remoteStorageChecked(row, folder used, clip count,
+    // newest clip's start or an invalid date, problem or "").
+    Q_INVOKABLE void checkRemoteStorage(int row);
+    // Playback from the camera's remote storage. searchNasRecordings reports
     // through recordingsFound like searchRecordings, each segment also
     // carrying `file` (the clip's path) and `fileStart` (the clip's start,
     // seconds into the day; negative for one that began the day before), or
-    // recordingsFailed when root has no folder for this camera.
-    Q_INVOKABLE void searchNasRecordings(int row, const QString &root, int year, int month,
-                                         int day);
-    // The month's days that have NAS clips (recordingDaysFound).
-    Q_INVOKABLE void searchNasRecordingDays(int row, const QString &root, int year, int month);
-    // Every NAS clip of a month for the thumbnail view (nasMonthClipsFound):
+    // recordingsFailed when the camera has no remote storage folder.
+    Q_INVOKABLE void searchNasRecordings(int row, int year, int month, int day);
+    // The month's days that have remote clips (recordingDaysFound).
+    Q_INVOKABLE void searchNasRecordingDays(int row, int year, int month);
+    // Every remote clip of a month for the thumbnail view (nasMonthClipsFound):
     // [{ file, snapshot, day, start }] oldest first, start in seconds into its day.
-    Q_INVOKABLE void searchNasMonthClips(int row, const QString &root, int year, int month);
+    Q_INVOKABLE void searchNasMonthClips(int row, int year, int month);
     // Playable HTTP-FLV URL for a recording starting at startEpoch (Unix seconds).
     Q_INVOKABLE QString playbackUrl(int row, qint64 startEpoch, bool mainStream = false);
     // Full-resolution (main-stream) playback: download the clip covering
@@ -338,6 +356,9 @@ signals:
     void recordingDaysFound(int row, int year, int month, const QVariantList &days);
     void recordingsFailed(int row, const QString &error);
     void nasMonthClipsFound(int row, int year, int month, const QVariantList &clips);
+    void remoteStorageChanged();
+    void remoteStorageChecked(int row, const QString &folder, int clips, const QDateTime &newest,
+                              const QString &problem);
     void alarmEventsFound(int row, int year, int month, int day, const QVariantList &events);
     void alarmEventsFailed(int row, int year, int month, int day, const QString &error);
     void hdClipReady(int row, const QString &localPath, qint64 startEpoch);
@@ -495,6 +516,10 @@ private:
     Database *m_db;
     CredentialStore *m_credentials;
     QVector<Entry> m_entries;
+    // Remote storage: QSettings group for a row's camera ("" if none).
+    QString remoteKey(int row) const;
+    int m_remoteRevision = 0;
+    bool m_remoteMigrated = false;   // copied the old single NAS folder to a camera
     QFutureSynchronizer<void> m_pending; // drains in-flight validations at teardown
     // PtzCtrl moves and stops for one camera go out one at a time and only the
     // newest unsent one is kept. A joystick sends many updates; with a task per

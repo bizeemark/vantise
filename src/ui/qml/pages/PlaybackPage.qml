@@ -53,7 +53,7 @@ Item {
         page.recordingDays = page._dayCache[page._daysKey(row, y, m)] || [];
         if (search && row >= 0) {
             if (page.nasMode)
-                Devices.searchNasRecordingDays(row, page.nasRoot, y, m);
+                Devices.searchNasRecordingDays(row, y, m);
             else
                 Devices.searchRecordingDays(row, y, m);
         }
@@ -77,12 +77,18 @@ Item {
     // Some camera firmware closes /flv when HTTPS is enabled. After the first
     // FLV failure the page uses the native Baichuan sub stream for playback.
     property bool useBaichuan: false
-    // Recordings from the clips the cameras saved to a NAS share (mounted as a
-    // folder) instead of from the cameras' own storage.
-    readonly property bool nasMode: pbStore.nasSource && pbStore.nasFolder !== ""
-    readonly property string nasRoot: nasMode ? pbStore.nasFolder : ""
+    // Recordings from the clips the cameras saved to remote storage (a folder
+    // on this computer, set per camera in Settings → Storage) instead of from
+    // the cameras' own storage.
+    readonly property bool nasMode: pbStore.nasSource
+    // Changes with the source and with any camera's remote storage setting:
+    // keys the caches, and a change reloads.
+    readonly property string nasRoot: nasMode ? "remote#" + Devices.remoteStorageRevision : ""
+    // The shown camera's remote storage folder ("" = none set).
+    readonly property string remoteFolder: (Devices.remoteStorageRevision, deviceRow >= 0)
+                                           ? Devices.remoteFolderAt(deviceRow) : ""
     onNasRootChanged: {
-        Logs.uiDebug(nasMode ? "playback: source NAS " + nasRoot : "playback: source camera");
+        Logs.uiDebug(nasMode ? "playback: source remote storage" : "playback: source camera");
         page._suppressResume = true;
         player.stop();
         stopAllPanes();
@@ -95,15 +101,15 @@ Item {
         Qt.callLater(page.refresh);
     }
     function chooseSource(nas) {
-        if (nas && pbStore.nasFolder === "")
-            nasFolderDialog.open(); // switches to NAS once a folder is chosen
+        if (nas && page.remoteFolder === "" && page.paneCount === 1)
+            nasFolderDialog.open(); // switches over once a folder is chosen
         else
             pbStore.nasSource = nas;
     }
     // One camera's recordings for the selected day, from wherever they're read.
     function searchDay(row) {
         if (page.nasMode)
-            Devices.searchNasRecordings(row, page.nasRoot, page.selYear, page.selMonth, page.selDay);
+            Devices.searchNasRecordings(row, page.selYear, page.selMonth, page.selDay);
         else
             Devices.searchRecordings(row, page.selYear, page.selMonth, page.selDay);
     }
@@ -120,7 +126,7 @@ Item {
             return;
         page.thumbDays = [];
         page.thumbsLoading = true;
-        Devices.searchNasMonthClips(page.deviceRow, page.nasRoot, page.calYear, page.calMonth);
+        Devices.searchNasMonthClips(page.deviceRow, page.calYear, page.calMonth);
     }
     onShowThumbsChanged: if (showThumbs) player.stop()
     function thumbCount() {
@@ -258,17 +264,13 @@ Item {
         property string hiddenKinds: ""
         // Remember SD/HD across restarts: event jumps and Play use it.
         property alias hdMode: page.hdMode
-        // The folder a NAS share with the cameras' clips is mounted at ("" =
-        // none chosen), and whether Playback reads from it.
-        property string nasFolder: ""
+        // Whether Playback reads the cameras' remote storage (each camera's
+        // folder is its own setting, in Settings → Storage).
         property bool nasSource: false
         property alias thumbView: page.thumbView
         property alias playSpeed: page.playSpeed
         // When a recording ends, play the next one of the day.
         property bool autoNext: true
-        // The Events page lists the share's clips too.
-        onNasFolderChanged: Events.nasFolder = nasFolder
-        Component.onCompleted: Events.nasFolder = nasFolder
     }
 
     // Panes are per-CAMERA (model: Devices), so these iterate device rows —
@@ -818,11 +820,12 @@ Item {
     }
     FolderDialog {
         id: nasFolderDialog
-        title: qsTr("Folder your NAS share is mounted at")
-        currentFolder: pbStore.nasFolder !== "" ? "file://" + pbStore.nasFolder
+        title: qsTr("Remote storage folder for %1").arg(Devices.nameAt(page.deviceRow))
+        currentFolder: page.remoteFolder !== "" ? "file://" + page.remoteFolder
                        : StandardPaths.writableLocation(StandardPaths.HomeLocation)
         onAccepted: {
-            pbStore.nasFolder = decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""));
+            Devices.setRemoteFolderAt(page.deviceRow,
+                decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, "")));
             pbStore.nasSource = true;
         }
     }
@@ -938,7 +941,7 @@ Item {
         // Event jump targets one specific camera and moment — single-pane flow.
         setPaneCount(1);
         page.thumbView = false;
-        if (onNas && pbStore.nasFolder !== "")
+        if (onNas)
             pbStore.nasSource = true;
         page.missedEvent = null;
         page._jumpEvent = Events.eventAt(hostId, channel, timestamp);
@@ -1001,7 +1004,7 @@ Item {
                 timeline.segments = segments;
                 // The thumbnail view shows the month's count instead.
                 if (!page.showThumbs)
-                    statusText.text = page.nasMode ? qsTr("Clips on the NAS: %1").arg(segments.length)
+                    statusText.text = page.nasMode ? qsTr("Clips in remote storage: %1").arg(segments.length)
                                                    : segments.length + qsTr(" recordings");
                 // Detection markers: the inbox's at once, the device's full list
                 // when its event search answers.
@@ -1206,10 +1209,10 @@ Item {
                     }
                 }
                 // Where recordings come from: the cameras' own storage, or the
-                // clips they saved to a NAS share.
+                // clips they saved to remote storage.
                 Rectangle { width: 1; height: 20; color: Theme.border }
                 Repeater {
-                    model: [{ nas: false, label: qsTr("Camera") }, { nas: true, label: qsTr("NAS") }]
+                    model: [{ nas: false, label: qsTr("Camera") }, { nas: true, label: qsTr("Remote storage") }]
                     Rectangle {
                         required property var modelData
                         readonly property bool on: page.nasMode === modelData.nas
@@ -1232,8 +1235,8 @@ Item {
                             y: parent.height + 6
                             contentItem: Text {
                                 text: !modelData.nas ? qsTr("Recordings stored on the camera or NVR")
-                                    : pbStore.nasFolder !== "" ? qsTr("Clips in %1").arg(page.shortPath(pbStore.nasFolder))
-                                    : qsTr("Choose the folder your NAS share is mounted at")
+                                    : page.remoteFolder !== "" ? qsTr("Clips in %1").arg(page.shortPath(page.remoteFolder))
+                                    : qsTr("Choose the folder %1 saves its clips to").arg(Devices.nameAt(page.deviceRow))
                                 color: Theme.text; font.pixelSize: 11
                             }
                             background: Rectangle { color: Theme.surfaceAlt
@@ -1242,7 +1245,7 @@ Item {
                     }
                 }
                 Rectangle {
-                    visible: page.nasMode
+                    visible: page.nasMode && page.paneCount === 1
                     width: 30; height: 26; radius: Theme.radius
                     color: nasDirHover.hovered ? Theme.surfaceAlt : Theme.surface
                     border.color: Theme.border
@@ -1255,7 +1258,10 @@ Item {
                         x: (parent.width - width) / 2
                         y: parent.height + 6
                         contentItem: Text {
-                            text: qsTr("Change NAS folder (%1)").arg(page.shortPath(pbStore.nasFolder))
+                            text: page.remoteFolder !== ""
+                                  ? qsTr("Change %1's remote storage folder (%2)").arg(Devices.nameAt(page.deviceRow))
+                                        .arg(page.shortPath(page.remoteFolder))
+                                  : qsTr("Choose %1's remote storage folder").arg(Devices.nameAt(page.deviceRow))
                             color: Theme.text; font.pixelSize: 11
                         }
                         background: Rectangle { color: Theme.surfaceAlt
@@ -1535,7 +1541,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     visible: page.thumbDays.length === 0
-                    text: page.thumbsLoading ? qsTr("Reading the NAS folder\u2026")
+                    text: page.thumbsLoading ? qsTr("Reading remote storage\u2026")
                                              : qsTr("No clips this month")
                     color: Theme.textMuted
                     font.pixelSize: 13
