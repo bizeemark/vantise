@@ -34,6 +34,8 @@ namespace rl {
 // violation (GCC 16 reports it as -Wsfinae-incomplete) and it left the
 // registered metatype without its PointerToQObject flag.
 class BaichuanClient;
+class BaichuanTalk;
+class MicCapture;
 class NativePtzLink;
 class ReolinkHttpClient;
 }
@@ -53,6 +55,12 @@ class DeviceManager : public QAbstractListModel
     Q_PROPERTY(int remoteStorageRevision READ remoteStorageRevision NOTIFY remoteStorageChanged)
     // Bumps whenever a device's onboard storage becomes known (onboardStorageAt).
     Q_PROPERTY(int onboardStorageRevision READ onboardStorageRevision NOTIFY onboardStorageChanged)
+    // Two-way talk: the camera row being talked to (-1 = none), and how far
+    // it has got: "" (off), "connecting" or "talking".
+    Q_PROPERTY(int talkRow READ talkRow NOTIFY talkChanged)
+    Q_PROPERTY(QString talkState READ talkState NOTIFY talkChanged)
+    // The microphone's loudness while talking, 0..1.
+    Q_PROPERTY(double micLevel READ micLevel NOTIFY micLevelChanged)
 
 public:
     enum Role {
@@ -231,6 +239,15 @@ public:
     int onboardStorageRevision() const { return m_onboardRevision; }
     Q_INVOKABLE int onboardStorageAt(int row) const;
     Q_INVOKABLE void probeOnboardStorage(int row);
+
+    // Two-way talk: this computer's microphone to the camera's speaker
+    // (protocol/BaichuanTalk). One camera at a time; starting another ends
+    // the first. talkFailed says why it couldn't start or stopped early.
+    int talkRow() const { return m_talkRow; }
+    QString talkState() const { return m_talkState; }
+    double micLevel() const;
+    Q_INVOKABLE void startTalk(int row);
+    Q_INVOKABLE void stopTalk();
     // Reolink's layout, and an example path for a layout ("" if it isn't valid).
     Q_INVOKABLE QString reolinkLayout() const;
     Q_INVOKABLE QString remoteLayoutExample(int row, const QString &layout) const;
@@ -373,6 +390,9 @@ signals:
     void nasMonthClipsFound(int row, int year, int month, const QVariantList &clips);
     void remoteStorageChanged();
     void onboardStorageChanged();
+    void talkChanged();
+    void micLevelChanged();
+    void talkFailed(int row, const QString &error);
     void remoteClipDeleted(int row, const QString &file);
     void remoteStorageChecked(int row, const QString &folder, int clips, const QDateTime &newest,
                               const QString &problem);
@@ -537,6 +557,13 @@ private:
     QString remoteKey(int row) const;
     int m_remoteRevision = 0;
     int m_onboardRevision = 0;
+    // Two-way talk (DeviceManagerTalk.cpp).
+    void setTalk(int row, const QString &state);
+    std::shared_ptr<BaichuanTalk> m_talk;
+    MicCapture *m_mic = nullptr;
+    int m_talkRow = -1;
+    QString m_talkState;
+    int m_talkGeneration = 0;
     QSet<qint64> m_onboardProbed;    // hosts asked this run (one at a time)
     bool m_remoteMigrated = false;   // copied the old single NAS folder to a camera
     QFutureSynchronizer<void> m_pending; // drains in-flight validations at teardown

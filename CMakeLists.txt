@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(vantise
-    VERSION 0.4.12
+    VERSION 0.5.1
     DESCRIPTION "Vantise: live view and playback for Reolink cameras and NVRs"
     LANGUAGES CXX)
 
@@ -43,11 +43,15 @@ add_library(reolink_core STATIC
     src/protocol/BaichuanRecording.h src/protocol/BaichuanRecording.cpp
     src/protocol/BaichuanSession.h src/protocol/BaichuanSession.cpp
     src/device/DeviceManager.h src/device/DeviceManager.cpp src/device/DeviceManagerNas.cpp
+    src/device/DeviceManagerTalk.cpp
     src/device/NativePtzLink.h src/device/NativePtzLink.cpp
     src/device/DeviceDiscovery.h src/device/DeviceDiscovery.cpp
     src/device/EventManager.h src/device/EventManager.cpp
     src/media/StreamPlayer.h src/media/StreamPlayer.cpp
     src/media/TimeStretch.h src/media/TimeStretch.cpp
+    src/media/ImaAdpcm.h src/media/ImaAdpcm.cpp
+    src/media/MicCapture.h src/media/MicCapture.cpp
+    src/protocol/BaichuanTalk.h src/protocol/BaichuanTalk.cpp
     src/media/ClipExporter.h src/media/ClipExporter.cpp
     src/media/BcMediaParser.h src/media/BcMediaParser.cpp
 )

@@ -4,11 +4,14 @@
 #include "device/DeviceManager.h"
 #include "media/StreamPlayer.h"
 #include "media/TimeStretch.h"
+#include "media/ImaAdpcm.h"
+#include "protocol/BaichuanTalk.h"
 
 #include <QDir>
 #include <QFile>
 #include <QProcess>
 #include <QSettings>
+#include <QtEndian>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -313,6 +316,41 @@ private slots:
             QVERIFY2(qAbs(hz - 440) < 15, qPrintable(QString("%1x: %2 Hz").arg(speed).arg(hz)));
             QVERIFY2(peak > 0.4f && peak < 0.6f, qPrintable(QString("%1x: peak %2").arg(speed).arg(peak)));
         }
+    }
+
+    // Two-way talk's audio: IMA ADPCM blocks that decode back to the sound
+    // sent, in the frame Reolink cameras take (as verified on a doorbell).
+    void encodesTalkAudio()
+    {
+        const int perBlock = 1025; // lengthPerEncoder 1024
+        std::vector<int16_t> tone(perBlock * 4);
+        for (size_t i = 0; i < tone.size(); ++i)
+            tone[i] = int16_t(12000 * std::sin(2 * M_PI * 440.0 * double(i) / 16000));
+        adpcm::Encoder enc;
+        std::vector<int16_t> back;
+        for (int b = 0; b < 4; ++b) {
+            const QByteArray block = enc.encodeBlock(&tone[size_t(b) * perBlock], perBlock);
+            QCOMPARE(block.size(), 4 + 512);
+            adpcm::decodeBlock(block, back);
+            const QByteArray frame = adpcm::talkFrame(block);
+            QCOMPARE(frame.size(), 12 + 516 + 4);                    // padded to 8
+            QCOMPARE(frame.left(4), QByteArray("01wb"));
+            QCOMPARE(qFromLittleEndian<quint16>(frame.constData() + 4), quint16(520));
+            QCOMPARE(qFromLittleEndian<quint16>(frame.constData() + 6), quint16(520));
+            QCOMPARE(qFromLittleEndian<quint16>(frame.constData() + 8), quint16(0x0100));
+            QCOMPARE(qFromLittleEndian<quint16>(frame.constData() + 10), quint16(256));
+        }
+        QCOMPARE(back.size(), tone.size());
+        double err = 0, sig = 0;
+        for (size_t i = perBlock; i < tone.size(); ++i) { // after the step settles
+            err += double(back[i] - tone[i]) * (back[i] - tone[i]);
+            sig += double(tone[i]) * tone[i];
+        }
+        QVERIFY2(10 * std::log10(sig / err) > 20, "ADPCM round trip too noisy");
+        const QByteArray cfg = BaichuanTalk::talkConfigXml(0, "FDX", "followVideoStream", 16000, 1024);
+        QVERIFY(cfg.contains("<TalkConfig version=\"1.1\">"));
+        QVERIFY(cfg.contains("<audioType>adpcm</audioType>"));
+        QVERIFY(cfg.contains("<lengthPerEncoder>1024</lengthPerEncoder>"));
     }
 
     // The real FFmpeg probe, against a real clip when the sample set is around.

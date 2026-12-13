@@ -28,6 +28,12 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.5.1" date="2026-12-13">
+      <description><p>The talk button now shows for standalone cameras, which report two-way talk for the whole device rather than per channel.</p></description>
+    </release>
+    <release version="0.5.0" date="2026-12-13">
+      <description><p>Two-way talk: speak through a camera or doorbell from Live View, or answer the doorbell from its pop-up. Your microphone goes to the camera's speaker while its sound plays here.</p></description>
+    </release>
     <release version="0.4.12" date="2026-12-13">
       <description><p>Simpler playback controls: previous, play/pause, next, Auto-play next, speed and sound. The Stop button, which did the same as Pause, is gone.</p></description>
     </release>

@@ -225,9 +225,14 @@ ApplicationWindow {
         anchors.centerIn: parent
         z: 100
         onAnswered: {
-            // Answering opens the doorbell's live view; talk wires in with M12.
+            // Answering opens the doorbell's live view and starts talking
+            // through it (its sound comes on with it).
             active = false;
             nav.currentIndex = 0;
+            if (deviceRow >= 0) {
+                liveViewPage.showCamera(deviceRow);
+                Devices.startTalk(deviceRow);
+            }
         }
     }
     // Desktop-notification click: bring the window up and play the event back.
@@ -397,6 +402,13 @@ ApplicationWindow {
             toast.isError = err === true;
             toast.opacity = 1.0;
             toastTimer.restart();
+        }
+    }
+    // Two-way talk that couldn't start or stopped early says why.
+    Connections {
+        target: Devices
+        function onTalkFailed(row, error) {
+            toast.show(qsTr("Talk: %1").arg(error), true);
         }
     }
     // A way out of video fullscreen without a keyboard (#37: a wall-mounted

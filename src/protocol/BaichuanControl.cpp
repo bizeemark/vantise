@@ -381,6 +381,42 @@ QVector<BaichuanControl::ChannelSlot> BaichuanControl::parseChannelInfoList(cons
     return out;
 }
 
+bool BaichuanControl::sendBinary(quint32 cmdId, int channel, quint32 messId,
+                                 const QByteArray &payload, bool encryptPayload)
+{
+    if (!isOpen())
+        return false;
+    const quint8 chId = static_cast<quint8>(channel + 1);
+    const QByteArray ext = QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n"
+                                             "<Extension version=\"1.1\">\n<binaryData>1</binaryData>\n"
+                                             "<channelId>")
+        + QByteArray::number(channel) + QByteArrayLiteral("</channelId>\n</Extension>\n");
+    const QByteArray encExt = bc::seal(m_cipher, ext, m_aesKey, chId);
+    const QByteArray body = encryptPayload ? bc::seal(m_cipher, payload, m_aesKey, chId) : payload;
+    m_sock->write(modernMessage(cmdId, chId, messId, encExt, body));
+    m_sock->flush();
+    // Read off whatever the device sent meanwhile (replies to earlier
+    // frames), so its buffer doesn't fill.
+    if (m_sock->bytesAvailable() > 0 || m_sock->waitForReadyRead(0))
+        m_netBuf.append(m_sock->readAll());
+    Msg drop;
+    while (parseMessage(m_netBuf, drop)) {
+        if (drop.cmdId == cmdId && drop.status != 200)
+            qCWarning(lcProto) << m_p.host << "Baichuan: cmd" << cmdId << "answered" << drop.status;
+    }
+    return isOpen();
+}
+
+int BaichuanControl::waitStatus(quint32 cmdId, int timeoutMs)
+{
+    if (!isOpen())
+        return -1;
+    Msg msg;
+    if (!recvMatch(m_sock.get(), m_netBuf, cmdId, msg, timeoutMs))
+        return -1;
+    return msg.status;
+}
+
 QByteArray BaichuanControl::waitForPush(quint32 cmdId, int timeoutMs)
 {
     if (!isOpen())

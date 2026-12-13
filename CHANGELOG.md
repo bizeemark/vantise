@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.5.1] — 2026-12-13
+
+### Fixed
+
+- **No talk button on standalone cameras.** They report two-way talk for
+  the whole device (seen on a Video Doorbell WiFi, an E1 Zoom and a Duo 2
+  PoE), not per channel as an NVR does, so Vantise thought they had none.
+  Talk verified on all three.
+
+## [0.5.0] — 2026-12-13
+
+### Added
+
+- **Two-way talk.** The talk button in a Live View pane (cameras that
+  support it, such as Reolink doorbells) sends this computer's
+  microphone to the camera's speaker; click it again, or the ✕ on the
+  "Talking" badge, to stop. The camera's sound comes on with it, and the
+  badge shows your microphone's level. The doorbell pop-up's **Answer**
+  opens the doorbell in Live View and starts talking. Uses Reolink's
+  native protocol (port 9000): IMA ADPCM at the rate the camera asks
+  for (16 kHz on the Video Doorbell WiFi), verified against a real
+  doorbell. One camera at a time.
+
 ## [0.4.12] — 2026-12-13
 
 ### Changed

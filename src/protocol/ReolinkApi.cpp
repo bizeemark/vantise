@@ -288,7 +288,8 @@ Capabilities parseAbility(const Json &value)
     if (ability.empty())
         return caps;
     caps.valid = true;
-    caps.p2p = capVer(ability, "p2p"); // p2p is host-level; talk is per-channel (below)
+    caps.p2p = capVer(ability, "p2p"); // p2p is host-level; talk is per-channel (below,
+                                       // or host-level on a standalone camera)
     // The per-ability "permit" is a bitmask of the user's rights; admins can write
     // config and manage the device. Use privileged abilities as the signal.
     auto permit = [&](const char *key) {
@@ -351,6 +352,13 @@ Capabilities parseAbility(const Json &value)
         c.supportsBalanced = capVer(chn, "supportBalanced");
         caps.talk = caps.talk || c.talk;
         caps.channels.append(c);
+    }
+    // A standalone camera reports talk for the whole device instead (seen on
+    // a Video Doorbell WiFi, an E1 Zoom and a Duo 2 PoE: Ability.talk, none
+    // in abilityChn). An NVR's own flag says nothing about its cameras.
+    if (caps.channels.size() == 1 && capVer(ability, "talk")) {
+        caps.channels[0].talk = true;
+        caps.talk = true;
     }
     return caps;
 }

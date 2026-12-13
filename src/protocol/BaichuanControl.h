@@ -152,6 +152,18 @@ public:
                                 int channel, const QByteArray &bodyXml,
                                 quint16 *statusOut = nullptr, quint32 *matchedCmd = nullptr);
 
+    // Two-way talk sends a stream of binary messages (cmd 202) under one
+    // message id, without waiting for each reply.
+    quint32 newMessId() { return (++m_messId) & 0xFFFFFF; }
+    // Sends `payload` as binary data (an Extension with binaryData=1 and the
+    // channel) to cmdId under messId. The payload goes as is, unciphered,
+    // unless encryptPayload. False if the connection is gone.
+    bool sendBinary(quint32 cmdId, int channel, quint32 messId, const QByteArray &payload,
+                    bool encryptPayload = false);
+    // Waits up to timeoutMs for a reply to cmdId: its status, or -1. Replies
+    // and pushes for other commands are dropped.
+    int waitStatus(quint32 cmdId, int timeoutMs);
+
     bool isOpen() const;
     FailureKind lastFailure() const { return m_lastFailure; }
 

@@ -500,6 +500,23 @@ private slots:
                                      "&rs=reolink&token=tok"));
     }
 
+    // A standalone camera reports talk at the top level, not per channel.
+    void parseAbilityStandaloneTalk()
+    {
+        const api::Capabilities cam = api::parseAbility(Json::parse(R"({"Ability":{
+            "talk":{"ver":1,"permit":4},
+            "abilityChn":[{"alarmAudio":{"ver":1,"permit":6}}]}})"));
+        QVERIFY(cam.talk);
+        QCOMPARE(cam.channels.size(), 1);
+        QVERIFY(cam.channels[0].talk);
+        // An NVR's top-level flag isn't its cameras'.
+        const api::Capabilities nvr = api::parseAbility(Json::parse(R"({"Ability":{
+            "talk":{"ver":1,"permit":4},
+            "abilityChn":[{"ptzCtrl":{"ver":0}},{"ptzCtrl":{"ver":0}}]}})"));
+        QVERIFY(!nvr.talk);
+        QVERIFY(!nvr.channels[0].talk);
+    }
+
     void parseAbilityCaps()
     {
         // talk is per-channel (verified on RLN8-410 firmware).

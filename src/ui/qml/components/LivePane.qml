@@ -63,7 +63,11 @@ Rectangle {
         running: root.capBattery && root.batteryAwake
         onTriggered: { root.batteryAwake = false; root.updateSource(); }
     }
-    property bool talkActive: false
+    // Two-way talk with this pane's camera (one camera at a time, app-wide).
+    readonly property bool talkHere: root.deviceRow >= 0 && Devices.talkRow === root.deviceRow
+    readonly property bool talking: talkHere && Devices.talkState === "talking"
+    // Hear the answer: talking turns this camera's sound on.
+    onTalkHereChanged: if (talkHere) root.audioOn = true
     // This pane's camera is the one being listened to (the page keeps it to
     // one at a time). HD then plays over RTSP main, which carries the audio
     // track; the native Baichuan path is video-only.
@@ -785,12 +789,65 @@ Rectangle {
         }
     }
 
+    // ---- Talking: a pill at the top, with the microphone's level ----------
+    Rectangle {
+        visible: root.talkHere
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 10
+        z: 60
+        height: 28
+        width: talkRow.implicitWidth + 24
+        radius: 14
+        color: root.talking ? "#e0b3261e" : "#cc0d141b"
+        border.color: root.talking ? Theme.danger : Theme.border
+        Row {
+            id: talkRow
+            anchors.centerIn: parent
+            spacing: 8
+            IconImage {
+                anchors.verticalCenter: parent.verticalCenter
+                source: "qrc:/icons/ui/talk.png"
+                sourceSize: Qt.size(16, 16)
+                color: "white"
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.talking ? qsTr("Talking") : qsTr("Connecting\u2026")
+                color: "white"
+                font.pixelSize: 12
+                font.bold: true
+            }
+            // Microphone level, so it's clear the mic is picking you up.
+            Rectangle {
+                visible: root.talking
+                anchors.verticalCenter: parent.verticalCenter
+                width: 40; height: 6; radius: 3
+                color: "#55ffffff"
+                Rectangle {
+                    width: parent.width * Math.min(1, Devices.micLevel * 1.5)
+                    height: parent.height; radius: 3
+                    color: "white"
+                    Behavior on width { NumberAnimation { duration: 80 } }
+                }
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "\u2715"
+                color: "white"
+                font.pixelSize: 12
+                TapHandler { onTapped: Devices.stopTalk() }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+            }
+        }
+    }
+
     // ---- Floating toolbar (hover) -----------------------------------------
     HoverHandler { id: paneHover }
 
     Rectangle {
         id: toolbar
-        visible: root.hasSource && (paneHover.hovered || root.ptzOpen)
+        visible: root.hasSource && (paneHover.hovered || root.ptzOpen || root.talkHere)
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottomMargin: 8
@@ -889,13 +946,13 @@ Rectangle {
                 tip: qsTr("PTZ controls")
                 onActivated: root.ptzOpen = !root.ptzOpen
             }
-            // Two-way talk (push-to-hold). Baichuan talk path is the primary
-            // transport (DESIGN §5.4) and wires in with the M12 protocol work;
-            // this toggles the UI state and mic intent today.
+            // Two-way talk: click to talk through the camera's speaker,
+            // click again to stop (Devices.startTalk, over the native protocol).
             ToolButton {
-                icon: "talk"; active: root.talkActive; enabledTool: root.capTalk
-                tip: qsTr("Two-way talk (coming soon)")
-                onActivated: root.talkActive = !root.talkActive
+                icon: "talk"; active: root.talkHere; enabledTool: root.capTalk
+                tip: !root.talkHere ? qsTr("Talk through the camera")
+                     : root.talking ? qsTr("Stop talking") : qsTr("Connecting\u2026")
+                onActivated: root.talkHere ? Devices.stopTalk() : Devices.startTalk(root.deviceRow)
             }
             ToolButton {
                 icon: "siren"; enabledTool: root.capSiren
