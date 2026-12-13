@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.5.3] — 2026-12-13
+
+### Changed
+
+- **Digital zoom follows the mouse.** Scrolling to zoom a live pane,
+  playback pane, popped-out window or the Playback page's video now zooms
+  toward the pointer, keeping the spot under it in place, instead of always
+  zooming into the centre of the picture.
+
 ## [0.5.2] — 2026-12-13
 
 ### Added

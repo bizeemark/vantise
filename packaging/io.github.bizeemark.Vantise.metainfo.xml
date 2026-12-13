@@ -28,6 +28,9 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.5.3" date="2026-12-13">
+      <description><p>Scrolling to zoom into a video now zooms toward the mouse pointer instead of the centre of the picture.</p></description>
+    </release>
     <release version="0.5.2" date="2026-12-13">
       <description><p>Vantise has a Flatpak repo: installed from it, Vantise updates through flatpak update or a software centre such as Discover.</p></description>
     </release>

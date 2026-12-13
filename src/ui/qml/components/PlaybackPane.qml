@@ -477,7 +477,14 @@ Rectangle {
             if (!root.hasSource)
                 return;
             var z = root.zoom * (w.angleDelta.y > 0 ? 1.15 : 0.87);
-            root.zoom = Math.max(1.0, Math.min(8.0, z));
+            z = Math.max(1.0, Math.min(8.0, z));
+            // Zoom about the cursor: keep the spot under it fixed.
+            var m = mapToItem(video.parent, w.x, w.y);
+            var dx = m.x - video.width / 2, dy = m.y - video.height / 2;
+            var k = z / root.zoom;
+            root.panX = dx - k * (dx - root.panX);
+            root.panY = dy - k * (dy - root.panY);
+            root.zoom = z;
             if (root.zoom <= 1.0) { root.panX = 0; root.panY = 0; }
             else clampPan();
         }

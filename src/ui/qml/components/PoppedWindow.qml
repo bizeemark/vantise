@@ -72,7 +72,14 @@ Window {
             }
             onWheel: (w) => {
                 var z = win.zoom * (w.angleDelta.y > 0 ? 1.15 : 0.87);
-                win.zoom = Math.max(1.0, Math.min(8.0, z));
+                z = Math.max(1.0, Math.min(8.0, z));
+                // Zoom about the cursor: keep the spot under it fixed.
+                var m = mapToItem(video.parent, w.x, w.y);
+                var dx = m.x - video.width / 2, dy = m.y - video.height / 2;
+                var k = z / win.zoom;
+                win.panX = dx - k * (dx - win.panX);
+                win.panY = dy - k * (dy - win.panY);
+                win.zoom = z;
                 if (win.zoom <= 1.0) { win.panX = 0; win.panY = 0; }
                 else clampPan();
             }
