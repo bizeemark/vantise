@@ -1234,7 +1234,7 @@ Item {
                             x: (parent.width - width) / 2
                             y: parent.height + 6
                             contentItem: Text {
-                                text: !modelData.nas ? qsTr("Recordings stored on the camera or NVR")
+                                text: !modelData.nas ? qsTr("Recordings in onboard storage")
                                     : page.remoteFolder !== "" ? qsTr("Clips in %1").arg(page.shortPath(page.remoteFolder))
                                     : qsTr("Choose the folder %1 saves its clips to").arg(Devices.nameAt(page.deviceRow))
                                 color: Theme.text; font.pixelSize: 11

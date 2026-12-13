@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.4.7] — 2026-12-13
+
+### Changed
+
+- Playback's **Camera** source button now explains itself as
+  "Recordings in onboard storage", the same name Settings → Storage uses.
+
 ## [0.4.6] — 2026-12-13
 
 ### Changed
