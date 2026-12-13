@@ -28,6 +28,9 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.5.2" date="2026-12-13">
+      <description><p>Vantise has a Flatpak repo: installed from it, Vantise updates through flatpak update or a software centre such as Discover.</p></description>
+    </release>
     <release version="0.5.1" date="2026-12-13">
       <description><p>The talk button now shows for standalone cameras, which report two-way talk for the whole device rather than per channel.</p></description>
     </release>

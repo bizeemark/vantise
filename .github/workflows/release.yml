@@ -1,5 +1,7 @@
 # Release automation: on a version tag (v*), build an AppImage and a Flatpak
-# bundle and attach both to the GitHub Release.  Cut a release with:
+# bundle and attach both to the GitHub Release, and add the Flatpak to the
+# update repo on GitHub Pages (packaging/flatpak/publish-repo.sh), which
+# Flatpak installs follow for updates.  Cut a release with:
 #   git tag v0.1.0 && git push origin v0.1.0
 name: release
 on:
@@ -156,8 +158,62 @@ jobs:
           bundle: vantise.flatpak
           manifest-path: packaging/flatpak/io.github.bizeemark.Vantise.yml
           cache-key: flatpak-builder-${{ github.sha }}
+          # Releases are the update repo's stable branch; test builds made
+          # with tools/build-flatpak.sh are devel, so installing one doesn't
+          # get it replaced by the latest release.
+          branch: stable
+          repo-dir: repo
       - uses: actions/upload-artifact@v4
         with: { name: flatpak, path: vantise.flatpak }
+      # The update repo so far (the last few releases) lives on gh-pages.
+      - uses: actions/checkout@v4
+        continue-on-error: true # there's none before the first release
+        with: { ref: gh-pages, path: site }
+      - name: Add this release to the update repo
+        env:
+          GPG_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+        run: |
+          rm -rf site/.git
+          command -v gpg >/dev/null || dnf -y install gnupg2
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s\n' "$GPG_KEY" | gpg --batch --import
+          packaging/flatpak/publish-repo.sh repo site "$GPG_KEY_ID" \
+            "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+      - uses: actions/upload-artifact@v4
+        with: { name: flatpak-site, path: site }
+
+  # Publishes the update repo: kept on the gh-pages branch for the next
+  # release to add to, and served by GitHub Pages.
+  pages:
+    needs: flatpak
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: flatpak-site, path: site }
+      - name: Keep it on gh-pages
+        run: |
+          cd site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -qm "Flatpak update repo: ${GITHUB_REF_NAME}"
+          # One commit, replaced each release: the repo prunes itself, and
+          # its git history shouldn't keep every old build.
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+          rm -rf .git
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
 
   release:
     needs: [appimage, flatpak]

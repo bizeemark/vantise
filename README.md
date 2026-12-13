@@ -68,12 +68,14 @@ The AppImage needs a 2024-or-newer distribution (glibc 2.38 or later): Ubuntu 24
 
 ### Flatpak
 
-Download the `.flatpak` bundle from [Releases](../../releases) and:
+Install from Vantise's Flatpak repo, so that `flatpak update` (and Discover or GNOME Software) keeps it up to date:
 
 ```sh
-flatpak install --user ./vantise.flatpak
+flatpak install --user https://bizeemark.github.io/reolink-native-linux/vantise.flatpakref
 flatpak run io.github.bizeemark.Vantise
 ```
+
+Each release is also attached to [Releases](../../releases) as a single `.flatpak` bundle (`flatpak install --user ./vantise.flatpak`), which doesn't update itself.
 
 ### Arch Linux
 

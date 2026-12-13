@@ -108,6 +108,9 @@ ApplicationWindow {
                             ? qsTr("Downloading update\u2026 %1%").arg(Updater.progress)
                         : Updater.failed
                             ? qsTr("Update failed: %1").arg(Updater.error)
+                        : Updater.isFlatpak
+                            ? qsTr("Version %1 is available \u2014 you have %2. Discover or \u201Cflatpak update\u201D installs it.")
+                                .arg(Updater.latestVersion).arg(Updater.currentVersion)
                         : qsTr("Version %1 is available \u2014 you have %2")
                             .arg(Updater.latestVersion).arg(Updater.currentVersion)
                 }
@@ -129,6 +132,7 @@ ApplicationWindow {
                 }
                 BannerBtn {
                     visible: Updater.available && !Updater.downloading && !Updater.failed
+                             && !Updater.isFlatpak
                     label: Updater.canSelfUpdate ? qsTr("Update now") : qsTr("Download")
                     onClicked: Updater.applyUpdate()
                 }

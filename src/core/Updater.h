@@ -23,6 +23,9 @@ class Updater : public QObject
     Q_PROPERTY(QString releaseUrl READ releaseUrl NOTIFY infoChanged)
     Q_PROPERTY(QString notes READ notes NOTIFY infoChanged)
     Q_PROPERTY(bool canSelfUpdate READ canSelfUpdate CONSTANT)
+    // Installed with Flatpak: its update repo (or Flathub) brings new
+    // versions, through flatpak update or a software centre.
+    Q_PROPERTY(bool isFlatpak READ isFlatpak CONSTANT)
     Q_PROPERTY(int progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString error READ error NOTIFY stateChanged)
 
@@ -41,6 +44,7 @@ public:
     QString releaseUrl() const { return m_releaseUrl; }
     QString notes() const { return m_notes; }
     bool canSelfUpdate() const;   // true only when launched as an AppImage
+    bool isFlatpak() const { return qEnvironmentVariableIsSet("FLATPAK_ID"); }
     int progress() const { return m_progress; }
     QString error() const { return m_error; }
 
