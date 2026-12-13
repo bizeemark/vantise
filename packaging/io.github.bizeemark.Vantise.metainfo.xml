@@ -28,6 +28,9 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.4.12" date="2026-12-13">
+      <description><p>Simpler playback controls: previous, play/pause, next, Auto-play next, speed and sound. The Stop button, which did the same as Pause, is gone.</p></description>
+    </release>
     <release version="0.4.11" date="2026-12-13">
       <description><p>Recordings keep their sound at 2x and faster: the audio is sped up to match, at its normal pitch.</p></description>
     </release>

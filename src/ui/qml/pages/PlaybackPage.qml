@@ -1850,6 +1850,12 @@ Item {
                     }
                     TapHandler { onTapped: parent.activated() }
                 }
+                Ctl {
+                    glyph: "⏮"
+                    tip: qsTr("Previous recording")
+                    opacity: page.adjacentRecording(-1) ? 1 : 0.4
+                    onActivated: page.playAdjacent(-1)
+                }
                 // Play/pause resumes at the current playhead in the active quality
                 // (a StreamPlayer session is one-shot, so "play" re-opens the stream).
                 // In grid mode the one control drives every pane.
@@ -1861,47 +1867,11 @@ Item {
                     tip: playing ? qsTr("Pause") : qsTr("Play")
                     onActivated: page.togglePlay(playing)
                 }
-                Ctl { glyph: "⏹"; tip: qsTr("Stop")
-                      onActivated: { page._suppressResume = true;
-                                     player.stop(); page.stopAllPanes(); } }
-                Ctl {
-                    glyph: "⏮"
-                    tip: qsTr("Previous recording")
-                    opacity: page.adjacentRecording(-1) ? 1 : 0.4
-                    onActivated: page.playAdjacent(-1)
-                }
                 Ctl {
                     glyph: "⏭"
                     tip: qsTr("Next recording")
                     opacity: page.adjacentRecording(1) ? 1 : 0.4
                     onActivated: page.playAdjacent(1)
-                }
-                // Delete the remote clip at the playhead, when this computer may.
-                Rectangle {
-                    readonly property var clip: page.nasMode && page.paneCount === 1
-                        ? NasClips.clipAt(timeline.segments, page.playheadSecs) : null
-                    visible: !!clip && clip.deletable === true
-                    width: 34; height: 30; radius: Theme.radius
-                    color: delHover.hovered ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.15)
-                                            : Theme.surface
-                    border.color: delHover.hovered ? Theme.dangerBorder : Theme.border
-                    IconImage {
-                        anchors.centerIn: parent
-                        source: "qrc:/icons/ui/delete.png"
-                        sourceSize: Qt.size(18, 18)
-                        color: delHover.hovered ? Theme.dangerText : Theme.text
-                    }
-                    HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: page.confirmDeleteClip(parent.clip) }
-                    ToolTip {
-                        visible: delHover.hovered
-                        delay: 500
-                        x: (parent.width - width) / 2
-                        y: -height - 8
-                        contentItem: Text { text: qsTr("Delete this recording from remote storage")
-                                            color: Theme.text; font.pixelSize: 11 }
-                        background: Rectangle { color: Theme.surfaceAlt; border.color: Theme.border; radius: 4 }
-                    }
                 }
                 Rectangle {
                     width: autoNextText.implicitWidth + 20; height: 30; radius: Theme.radius
@@ -1930,16 +1900,6 @@ Item {
                         background: Rectangle { color: Theme.surfaceAlt; border.color: Theme.border; radius: 4 }
                     }
                 }
-                Ctl {
-                    glyph: page.audioOn ? "🔊" : "🔈"
-                    tip: !page.audioOn
-                         ? (page.paneCount === 4 ? qsTr("Sound (from the maximized camera, else the top-left one)")
-                                                 : qsTr("Sound"))
-                         : (page.paneCount === 1 && player.state === StreamPlayer.Streaming && !player.hasAudio)
-                           ? qsTr("This recording has no audio")
-                           : qsTr("Mute")
-                    onActivated: page.audioOn = !page.audioOn
-                }
                 // Playback speed: 1x, 2x, 4x, 8x, 10x, 16x (sound sped up to match).
                 Ctl {
                     id: speedCtl
@@ -1962,6 +1922,43 @@ Item {
                             onObjectAdded: (index, object) => speedMenu.insertItem(index, object)
                             onObjectRemoved: (index, object) => speedMenu.removeItem(object)
                         }
+                    }
+                }
+                Ctl {
+                    glyph: page.audioOn ? "🔊" : "🔈"
+                    tip: !page.audioOn
+                         ? (page.paneCount === 4 ? qsTr("Sound (from the maximized camera, else the top-left one)")
+                                                 : qsTr("Sound"))
+                         : (page.paneCount === 1 && player.state === StreamPlayer.Streaming && !player.hasAudio)
+                           ? qsTr("This recording has no audio")
+                           : qsTr("Mute")
+                    onActivated: page.audioOn = !page.audioOn
+                }
+                // Delete the remote clip at the playhead, when this computer may.
+                Rectangle {
+                    readonly property var clip: page.nasMode && page.paneCount === 1
+                        ? NasClips.clipAt(timeline.segments, page.playheadSecs) : null
+                    visible: !!clip && clip.deletable === true
+                    width: 34; height: 30; radius: Theme.radius
+                    color: delHover.hovered ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.15)
+                                            : Theme.surface
+                    border.color: delHover.hovered ? Theme.dangerBorder : Theme.border
+                    IconImage {
+                        anchors.centerIn: parent
+                        source: "qrc:/icons/ui/delete.png"
+                        sourceSize: Qt.size(18, 18)
+                        color: delHover.hovered ? Theme.dangerText : Theme.text
+                    }
+                    HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: page.confirmDeleteClip(parent.clip) }
+                    ToolTip {
+                        visible: delHover.hovered
+                        delay: 500
+                        x: (parent.width - width) / 2
+                        y: -height - 8
+                        contentItem: Text { text: qsTr("Delete this recording from remote storage")
+                                            color: Theme.text; font.pixelSize: 11 }
+                        background: Rectangle { color: Theme.surfaceAlt; border.color: Theme.border; radius: 4 }
                     }
                 }
                 // Export: save a main-stream MP4 of the moment at the playhead.
