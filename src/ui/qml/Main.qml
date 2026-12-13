@@ -73,7 +73,7 @@ ApplicationWindow {
             visible: !window.videoFullscreen
             onFullscreenRequested: window.videoFullscreen = true
             onCurrentIndexChanged: Logs.uiDebug(["page:",
-                ["Live", "Playback", "Events", "Settings"][currentIndex] || currentIndex].join(" "))
+                ["Live", "Playback", "Thumbnails", "Events", "Settings"][currentIndex] || currentIndex].join(" "))
         }
 
         Rectangle { // divider
@@ -161,7 +161,7 @@ ApplicationWindow {
                     liveViewPage.showCamera(row);
                 }
                 onOpenSettings: (row) => {
-                    nav.currentIndex = 3;
+                    nav.currentIndex = 4;
                     settingsPage.showDevice(row);
                 }
                 onCameraProperties: (row) => window.showCameraProperties(row)
@@ -187,15 +187,22 @@ ApplicationWindow {
                 LiveViewPage {
                     id: liveViewPage
                     active: nav.currentIndex === 0 && window.visible
-                    // Events and Settings leave the NVR's stream sessions alone,
+                    // Thumbnails, Events and Settings leave the NVR's stream sessions alone,
                     // so Live View stays connected behind them and comes back at
                     // once; Playback needs those sessions, so it still releases.
-                    keepStreams: window.visible && (nav.currentIndex === 2 || nav.currentIndex === 3)
+                    keepStreams: window.visible && nav.currentIndex >= 2
                     fullscreen: window.videoFullscreen
                     onFullscreenToggled: window.videoFullscreen = !window.videoFullscreen
                     onPopOut: (row, lbl) => window.openPopout(row, lbl)
                 }
                 PlaybackPage { id: playbackPage; active: nav.currentIndex === 1 && window.visible }
+                ThumbnailsPage {
+                    active: nav.currentIndex === 2 && window.visible
+                    onPlayClip: (row, year, month, day, startSec) => {
+                        nav.currentIndex = 1;
+                        playbackPage.openRemoteClip(row, year, month, day, startSec);
+                    }
+                }
                 EventsPage {
                     onJumpToPlayback: (hostId, channel, timestamp, onNas) => {
                         nav.currentIndex = 1;
@@ -295,7 +302,7 @@ ApplicationWindow {
     // Device / camera "Properties" sheet, populated from the model.
     PropertiesDialog {
         id: propsDialog
-        onOpenSettings: (row) => { nav.currentIndex = 3; settingsPage.showDevice(row); }
+        onOpenSettings: (row) => { nav.currentIndex = 4; settingsPage.showDevice(row); }
     }
     function showCameraProperties(row) {
         var c = Devices.cameraInfo(row);

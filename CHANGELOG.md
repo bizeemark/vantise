@@ -6,6 +6,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.4.10] — 2026-12-13
+
+### Changed
+
+- **No onboard storage, no Onboard.** Vantise asks each camera (or its
+  NVR) whether it has a drive or SD card, and remembers the answer. For
+  one without, Playback's Onboard side is faded out and can't be picked,
+  and the camera plays from remote storage.
+
+### Fixed
+
+- At start-up Playback could look up recordings for a placeholder date
+  before today's was set.
+
+## [0.4.9] — 2026-12-13
+
+### Changed
+
+- **Storage: Onboard / Remote.** Playback's Camera and Remote storage
+  buttons became one toggle. Each camera remembers which storage it was
+  last played from (in the 4-camera grid, each pane uses its camera's
+  choice). Remote is greyed out for a camera with no remote storage
+  folder.
+- The folder button (…) left Playback: remote storage folders are set
+  in Settings → Storage only.
+
+## [0.4.8] — 2026-12-13
+
+### Added
+
+- **Thumbnails tab.** The thumbnail view moved out of Playback into its
+  own tab, between Playback and Events, with its own camera picker and
+  calendar. Picking a clip plays it on the Playback tab.
+- **Click the video to play or pause** (single view; dragging a
+  zoomed-in picture still pans it).
+- **Delete remote recordings.** A trash button by the playback controls
+  deletes the remote clip at the playhead, and one on each thumbnail
+  deletes that clip, with its snapshot, after asking. Shown only when
+  this computer may change the folder; only files inside the camera's
+  own folder can be deleted. Recordings on a camera's own SD card can't
+  be deleted one at a time (Reolink offers only formatting the card).
+- The Remote storage source button says "Recordings in remote storage".
+
 ## [0.4.7] — 2026-12-13
 
 ### Changed

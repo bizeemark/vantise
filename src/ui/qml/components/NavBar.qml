@@ -37,7 +37,7 @@ Rectangle {
         Item { width: Theme.spacing * 2; height: 1 }
 
         Repeater {
-            model: [qsTr("Live View"), qsTr("Playback"), qsTr("Events"), qsTr("Settings")]
+            model: [qsTr("Live View"), qsTr("Playback"), qsTr("Thumbnails"), qsTr("Events"), qsTr("Settings")]
 
             Rectangle {
                 required property int index
@@ -60,9 +60,9 @@ Rectangle {
                     color: root.currentIndex === parent.index ? Theme.text : Theme.textMuted
                     font.pixelSize: 14
                 }
-                // Unread badge on the Events tab (index 2).
+                // Unread badge on the Events tab (index 3).
                 Rectangle {
-                    visible: parent.index === 2 && Events.unread > 0
+                    visible: parent.index === 3 && Events.unread > 0
                     anchors.left: tabLabel.right
                     anchors.leftMargin: 2
                     anchors.verticalCenter: tabLabel.verticalCenter

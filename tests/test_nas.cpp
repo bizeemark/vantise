@@ -1,9 +1,14 @@
+#include "core/CredentialStore.h"
+#include "core/Database.h"
 #include "core/NasLibrary.h"
+#include "device/DeviceManager.h"
 #include "media/StreamPlayer.h"
 
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QSettings>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QVideoFrame>
@@ -226,6 +231,51 @@ private slots:
         QCOMPARE(nas::resolveFolder(dir.path(), "Porch"), dir.filePath("porch"));
         QCOMPARE(nas::resolveFolder(dir.filePath("month"), "Garage"), dir.filePath("month"));
         QCOMPARE(nas::resolveFolder(dir.filePath("missing"), "Porch"), QString());
+    }
+
+    // A camera's remote storage setting, and deleting a clip from it: only a
+    // clip inside that camera's folder, with its snapshot.
+    void deletesRemoteClips()
+    {
+        QTemporaryDir dir;
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.filePath("conf"));
+        touch(dir, "share/porch/2026/12/13/Porch_00_20261213153000.mp4");
+        touch(dir, "share/porch/2026/12/13/Porch_00_20261213153004.jpg");
+        touch(dir, "share/porch/2026/12/13/Porch_00_20261213160000.mp4");
+        touch(dir, "share/garage/2026/12/13/Garage_00_20261213153000.mp4");
+        touch(dir, "elsewhere/Porch_00_20261213153000.mp4");
+        {
+            Database db(dir.filePath("t.db"), QStringLiteral("test_nas_delete"));
+            QVERIFY(db.open());
+            HostRecord h;
+            h.kind = QStringLiteral("stream");
+            h.name = QStringLiteral("Porch");
+            h.addr = dir.filePath("share/porch/2026/12/13/Porch_00_20261213160000.mp4");
+            db.addHost(h);
+            CredentialStore creds;
+            DeviceManager devices(&db, &creds);
+            QCOMPARE(devices.rowCount(), 1);
+            QVERIFY(devices.remoteFolderAt(0).isEmpty());
+            devices.setRemoteFolderAt(0, dir.filePath("share")); // the cameras' parent folder
+            QCOMPARE(devices.remoteFolderAt(0), dir.filePath("share"));
+            QCOMPARE(devices.remoteLayoutAt(0), QString::fromLatin1(nas::kReolinkLayout));
+
+            QSignalSpy deleted(&devices, &DeviceManager::remoteClipDeleted);
+            // Another camera's clip, and one outside the folder: refused.
+            QVERIFY(!devices.deleteRemoteClip(0, dir.filePath("share/garage/2026/12/13/Garage_00_20261213153000.mp4")).isEmpty());
+            QVERIFY(!devices.deleteRemoteClip(0, dir.filePath("elsewhere/Porch_00_20261213153000.mp4")).isEmpty());
+            QVERIFY(!devices.deleteRemoteClip(0, dir.filePath("share/porch/../garage/2026/12/13/Garage_00_20261213153000.mp4")).isEmpty());
+            QVERIFY(QFile::exists(dir.filePath("share/garage/2026/12/13/Garage_00_20261213153000.mp4")));
+            QCOMPARE(deleted.count(), 0);
+
+            const QString clip = dir.filePath("share/porch/2026/12/13/Porch_00_20261213153000.mp4");
+            QCOMPARE(devices.deleteRemoteClip(0, clip), QString());
+            QVERIFY(!QFile::exists(clip));
+            QVERIFY(!QFile::exists(dir.filePath("share/porch/2026/12/13/Porch_00_20261213153004.jpg")));
+            QVERIFY(QFile::exists(dir.filePath("share/porch/2026/12/13/Porch_00_20261213160000.mp4")));
+            QCOMPARE(deleted.count(), 1);
+        }
     }
 
     // The real FFmpeg probe, against a real clip when the sample set is around.

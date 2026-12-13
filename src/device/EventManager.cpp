@@ -78,6 +78,7 @@ EventManager::EventManager(Database *db, DeviceManager *devices, QObject *parent
     connect(m_devices, &QAbstractItemModel::rowsInserted, this, &EventManager::rescanNas);
     connect(m_devices, &QAbstractItemModel::rowsRemoved, this, &EventManager::rescanNas);
     connect(m_devices, &DeviceManager::remoteStorageChanged, this, &EventManager::rescanNas);
+    connect(m_devices, &DeviceManager::remoteClipDeleted, this, &EventManager::rescanNas);
 
     // Test hook: RL_MOCK_EVENTS seeds in-memory events (no DB writes) so the
     // inbox UI can be verified without cameras.

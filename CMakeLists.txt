@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(vantise
-    VERSION 0.4.7
+    VERSION 0.4.10
     DESCRIPTION "Vantise: live view and playback for Reolink cameras and NVRs"
     LANGUAGES CXX)
 
@@ -89,6 +89,7 @@ set(APP_QML_FILES
     src/ui/qml/pages/LiveViewPage.qml
     src/ui/qml/NasClips.qml
     src/ui/qml/pages/PlaybackPage.qml
+    src/ui/qml/pages/ThumbnailsPage.qml
     src/ui/qml/pages/EventsPage.qml
     src/ui/qml/pages/DeviceSettingsPage.qml
     src/ui/qml/dialogs/AddDeviceDialog.qml

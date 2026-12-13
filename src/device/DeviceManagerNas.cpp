@@ -5,7 +5,10 @@
 #include "core/Log.h"
 #include "core/NasLibrary.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QSettings>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrent>
@@ -18,6 +21,16 @@ QString snapshotUrl(const QString &path)
 {
     return path.isEmpty() ? QString() : QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
 }
+// Whether this computer may delete the files in a folder (a share mounted or
+// granted read-only may not), remembered per folder during one listing.
+bool canDeleteIn(const QString &folder, QHash<QString, bool> &cache)
+{
+    auto it = cache.constFind(folder);
+    if (it == cache.constEnd())
+        it = cache.insert(folder, QFileInfo(folder).isWritable());
+    return *it;
+}
+
 const QString kFolder = QStringLiteral("folder");
 const QString kLayout = QStringLiteral("layout");
 } // namespace
@@ -164,6 +177,7 @@ void DeviceManager::searchNasRecordings(int row, int year, int month, int day)
             error = tr("Can't open %1").arg(root);
         } else {
             const QDateTime dayStart(date, QTime(0, 0));
+            QHash<QString, bool> writable;
             for (const nas::Clip &c : nas::clipsForDay(folder, date, nas::probeDuration, layout)) {
                 const qint64 from = dayStart.secsTo(c.start);
                 const qint64 to = dayStart.secsTo(c.end());
@@ -176,6 +190,8 @@ void DeviceManager::searchNasRecordings(int row, int year, int month, int day)
                     {QStringLiteral("file"), c.path},
                     {QStringLiteral("fileStart"), from},
                     {QStringLiteral("snapshot"), snapshotUrl(c.snapshot)},
+                    {QStringLiteral("deletable"),
+                     canDeleteIn(QFileInfo(c.path).absolutePath(), writable)},
                 });
             }
             qCInfo(lcCore).noquote() << "nas:" << segments.size() << "clips for" << camera
@@ -219,6 +235,7 @@ void DeviceManager::searchNasMonthClips(int row, int year, int month)
         return;
     m_pending.addFuture(QtConcurrent::run([this, row, root, layout, year, month, camera] {
         QVariantList clips;
+        QHash<QString, bool> writable;
         for (const nas::Clip &c :
              nas::clipsInMonth(nas::resolveFolder(root, camera), year, month, layout)) {
             clips.append(QVariantMap{
@@ -226,6 +243,8 @@ void DeviceManager::searchNasMonthClips(int row, int year, int month)
                 {QStringLiteral("snapshot"), snapshotUrl(c.snapshot)},
                 {QStringLiteral("day"), c.start.date().day()},
                 {QStringLiteral("start"), QTime(0, 0).secsTo(c.start.time())},
+                {QStringLiteral("deletable"),
+                 canDeleteIn(QFileInfo(c.path).absolutePath(), writable)},
             });
         }
         QMetaObject::invokeMethod(
@@ -233,6 +252,36 @@ void DeviceManager::searchNasMonthClips(int row, int year, int month)
             [this, row, year, month, clips] { emit nasMonthClipsFound(row, year, month, clips); },
             Qt::QueuedConnection);
     }));
+}
+
+QString DeviceManager::deleteRemoteClip(int row, const QString &file)
+{
+    const QString folder = nas::resolveFolder(remoteFolderAt(row), nameAt(row));
+    if (folder.isEmpty())
+        return tr("The remote storage folder can't be opened.");
+    // Only a clip inside this camera's folder, whatever path QML hands over.
+    const QString root = QDir(folder).canonicalPath() + QLatin1Char('/');
+    const QFileInfo info(file);
+    const QString path = info.canonicalFilePath();
+    QDateTime start;
+    if (path.isEmpty() || !path.startsWith(root) || !nas::clipStart(info.fileName(), &start))
+        return tr("That recording isn't in %1's remote storage.").arg(nameAt(row));
+    if (!QFileInfo(info.absolutePath()).isWritable())
+        return tr("This computer can only read %1.").arg(info.absolutePath());
+    // Its snapshot, found the way the listing found it.
+    QString snapshot;
+    for (const nas::Clip &c : nas::clipsOn(info.absolutePath(), start.date(), QString()))
+        if (QFileInfo(c.path).canonicalFilePath() == path)
+            snapshot = c.snapshot;
+    QFile clip(path);
+    if (!clip.remove())
+        return clip.errorString();
+    if (!snapshot.isEmpty())
+        QFile::remove(snapshot);
+    qCInfo(lcCore).noquote() << "remote storage: deleted" << path
+                             << (snapshot.isEmpty() ? QString() : QStringLiteral("and ") + snapshot);
+    emit remoteClipDeleted(row, file);
+    return {};
 }
 
 } // namespace rl

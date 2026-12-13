@@ -2608,6 +2608,60 @@ qint64 DeviceManager::baichuanPlaybackEpoch(int row, qint64 epoch) const
     return e.rec.transport == QLatin1String("baichuan") ? epoch + e.playbackOffsetSecs : epoch;
 }
 
+int DeviceManager::onboardStorageAt(int row) const
+{
+    if (row < 0 || row >= m_entries.size())
+        return -1;
+    const Entry &e = m_entries.at(row);
+    if (e.rec.kind == QLatin1String("stream"))
+        return 0;
+    return QSettings().value(QStringLiteral("onboardStorage/%1").arg(e.rec.id), -1).toInt();
+}
+
+void DeviceManager::probeOnboardStorage(int row)
+{
+    auto client = clientFor(row);   // none yet while the device is being reached
+    if (!client || m_onboardProbed.contains(m_entries.at(row).rec.id))
+        return;
+    const qint64 hostId = m_entries.at(row).rec.id;
+    const int ch = m_entries.at(row).channel;
+    m_onboardProbed.insert(hostId);
+    m_pending.addFuture(QtConcurrent::run([this, client, hostId, ch] {
+        const api::CommandResult r = getWithRetry(*client, QStringLiteral("GetHddInfo"), ch);
+        int has = -1;
+        if (r.ok) {
+            has = 0;
+            const QVariantList disks =
+                api::toVariant(r.value).toMap().value(QStringLiteral("HddInfo")).toList();
+            for (const QVariant &d : disks) {
+                const QVariantMap m = d.toMap();
+                if (m.value(QStringLiteral("capacity")).toLongLong() > 0
+                    || m.value(QStringLiteral("mount")).toInt() != 0)
+                    has = 1;
+            }
+        } else if (r.rspCode == -9) {
+            has = 0; // "not supported": a device with nowhere to record
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, hostId, has] {
+                if (has < 0) {
+                    m_onboardProbed.remove(hostId); // no answer: ask again later
+                    return;
+                }
+                const QString key = QStringLiteral("onboardStorage/%1").arg(hostId);
+                if (QSettings().value(key, -1).toInt() == has)
+                    return;
+                QSettings().setValue(key, has);
+                qCInfo(lcCore).noquote() << "onboard storage: host" << hostId
+                                         << (has ? "has a drive" : "has none");
+                ++m_onboardRevision;
+                emit onboardStorageChanged();
+            },
+            Qt::QueuedConnection);
+    }));
+}
+
 void DeviceManager::fetchSettings(int row, const QStringList &getCommands)
 {
     auto client = clientFor(row);

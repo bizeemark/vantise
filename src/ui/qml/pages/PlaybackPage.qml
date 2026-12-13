@@ -1,6 +1,7 @@
 import QtCore
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.impl // IconImage: tinted Material Symbols
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtMultimedia
@@ -14,9 +15,11 @@ Item {
     id: page
 
     property int deviceRow: -1
-    property int selYear: 2026
-    property int selMonth: 7
-    property int selDay: 9
+    // Today from the start: the camera picker can ask for a day's recordings
+    // before Component.onCompleted runs.
+    property int selYear: new Date().getFullYear()
+    property int selMonth: new Date().getMonth() + 1
+    property int selDay: new Date().getDate()
     // Detailed log (Settings → General): what the user did, so a log shows
     // which page or camera was up when something went wrong.
     function camName(row) { return row >= 0 ? (Devices.cameraInfo(row).name || ("row " + row)) : "none"; }
@@ -35,8 +38,8 @@ Item {
 
     // The month the calendar shows. It returns to the selected day's month on
     // every refresh(); ‹ › move it on its own without changing the day.
-    property int calYear: 2026
-    property int calMonth: 7
+    property int calYear: new Date().getFullYear()
+    property int calMonth: new Date().getMonth() + 1
     // Days with recordings in the shown month, for the calendar dots.
     property var recordingDays: []
     // Last known days per "row/year-month", so stepping back to a month shows
@@ -45,14 +48,17 @@ Item {
     property var _dayCache: ({})
     // In grid mode the calendar follows the first pane's camera.
     function calRow() { return page.paneCount === 4 ? page.gridRows[0] : page.deviceRow; }
-    function _daysKey(row, y, m) { return page.nasRoot + "|" + row + "/" + y + "-" + m; }
+    function _daysKey(row, y, m) {
+        return (page.remoteFor(row) ? "remote#" + Devices.remoteStorageRevision : "")
+               + "|" + row + "/" + y + "-" + m;
+    }
     function showMonth(y, m, search) {
         page.calYear = y;
         page.calMonth = m;
         var row = page.calRow();
         page.recordingDays = page._dayCache[page._daysKey(row, y, m)] || [];
         if (search && row >= 0) {
-            if (page.nasMode)
+            if (page.remoteFor(row))
                 Devices.searchNasRecordingDays(row, y, m);
             else
                 Devices.searchRecordingDays(row, y, m);
@@ -79,14 +85,43 @@ Item {
     property bool useBaichuan: false
     // Recordings from the clips the cameras saved to remote storage (a folder
     // on this computer, set per camera in Settings → Storage) instead of from
-    // the cameras' own storage.
-    readonly property bool nasMode: pbStore.nasSource
+    // the cameras' own storage. Each camera remembers which it was last
+    // played from (pbStore.remoteSources, by hostId:channel); one without a
+    // remote storage folder always plays from onboard storage.
+    readonly property var _remoteSrc: {
+        try { return JSON.parse(pbStore.remoteSources || "{}"); } catch (e) { return ({}); }
+    }
+    function camKey(row) {
+        var i = Devices.cameraInfo(row);
+        return i.hostId + ":" + i.channel;
+    }
+    function hasRemote(row) {
+        return row >= 0 && (Devices.remoteStorageRevision, Devices.hasRemoteStorageAt(row));
+    }
+    // Whether a camera has onboard storage (a drive or SD card; on its NVR for
+    // an NVR camera): false only once the device has said it has none.
+    function hasOnboard(row) {
+        return row < 0 || (Devices.onboardStorageRevision, Devices.onboardStorageAt(row)) !== 0;
+    }
+    function remoteFor(row) {
+        if (!page.hasRemote(row))
+            return false;
+        if (!page.hasOnboard(row))
+            return true;          // nothing onboard to play from
+        var v = page._remoteSrc[page.camKey(row)];
+        return v === undefined ? pbStore.nasSource : v === true; // until chosen: the old single setting
+    }
+    function setRemoteFor(row, on) {
+        if (row < 0)
+            return;
+        var m = Object.assign({}, page._remoteSrc);
+        m[page.camKey(row)] = on;
+        pbStore.remoteSources = JSON.stringify(m);
+    }
+    readonly property bool nasMode: (Devices.count, page.remoteFor(page.deviceRow))
     // Changes with the source and with any camera's remote storage setting:
     // keys the caches, and a change reloads.
     readonly property string nasRoot: nasMode ? "remote#" + Devices.remoteStorageRevision : ""
-    // The shown camera's remote storage folder ("" = none set).
-    readonly property string remoteFolder: (Devices.remoteStorageRevision, deviceRow >= 0)
-                                           ? Devices.remoteFolderAt(deviceRow) : ""
     onNasRootChanged: {
         Logs.uiDebug(nasMode ? "playback: source remote storage" : "playback: source camera");
         page._suppressResume = true;
@@ -100,47 +135,76 @@ Item {
         // the date is set to today.
         Qt.callLater(page.refresh);
     }
+    // Play/pause: pausing stops the stream and Play resumes at the playhead.
+    function togglePlay(playing) {
+        if (playing) {
+            page._suppressResume = true;
+            if (page.paneCount === 4) page.stopAllPanes();
+            else player.stop();
+        } else {
+            page.playPressed();
+        }
+    }
     function chooseSource(nas) {
-        if (nas && page.remoteFolder === "" && page.paneCount === 1)
-            nasFolderDialog.open(); // switches over once a folder is chosen
-        else
-            pbStore.nasSource = nas;
+        if (nas ? page.hasRemote(page.deviceRow) : page.hasOnboard(page.deviceRow))
+            page.setRemoteFor(page.deviceRow, nas);
+    }
+    // Learn whether the shown camera has onboard storage. Its device may not
+    // be reachable yet at start-up, so ask a few times.
+    property int _onboardTries: 0
+    function probeOnboard() {
+        page._onboardTries = 0;
+        if (page.active && page.deviceRow >= 0)
+            Devices.probeOnboardStorage(page.deviceRow);
+    }
+    Timer {
+        interval: 5000
+        repeat: true
+        running: page.active && page.deviceRow >= 0 && page._onboardTries < 6
+                 && Devices.onboardStorageAt(page.deviceRow) < 0
+                 && Devices.onboardStorageRevision >= 0
+        onTriggered: { page._onboardTries++; Devices.probeOnboardStorage(page.deviceRow); }
     }
     // One camera's recordings for the selected day, from wherever they're read.
     function searchDay(row) {
-        if (page.nasMode)
+        if (page.remoteFor(row))
             Devices.searchNasRecordings(row, page.selYear, page.selMonth, page.selDay);
         else
             Devices.searchRecordings(row, page.selYear, page.selMonth, page.selDay);
     }
-    // Thumbnail view: every NAS clip of the calendar's month as its snapshot,
-    // newest first, grouped by day. Picking one plays it.
-    property bool thumbView: false
-    readonly property bool showThumbs: thumbView && nasMode && paneCount === 1
-    property var thumbDays: []          // [{ day, clips: [{ file, snapshot, start }] }]
-    property bool thumbsLoading: false
-    readonly property string _thumbKey:
-        showThumbs ? nasRoot + "|" + deviceRow + "|" + calYear + "-" + calMonth : ""
-    on_ThumbKeyChanged: {
-        if (_thumbKey === "")
+    // Deleting a remote clip (the trash button by the playback controls).
+    ConfirmDialog {
+        id: deleteDialog
+        onConfirmed: (payload) => {
+            var err = Devices.deleteRemoteClip(payload.row, payload.file);
+            if (err !== "") {
+                deleteNotice.message = err;
+                deleteNotice.open();
+            }
+        }
+    }
+    NoticeDialog { id: deleteNotice; title: qsTr("Couldn't delete the recording") }
+    function confirmDeleteClip(clip) {
+        if (!clip)
             return;
-        page.thumbDays = [];
-        page.thumbsLoading = true;
-        Devices.searchNasMonthClips(page.deviceRow, page.calYear, page.calMonth);
+        deleteDialog.title = qsTr("Delete this recording?");
+        deleteDialog.message = qsTr("%1's recording from %2 at %3 is deleted from remote storage, with its snapshot.")
+            .arg(Devices.nameAt(page.deviceRow))
+            .arg(Qt.formatDate(new Date(page.selYear, page.selMonth - 1, page.selDay), "MMMM d"))
+            .arg(page.hms(Math.max(0, clip.fileStart)));
+        deleteDialog.detail = qsTr("This can't be undone.");
+        deleteDialog.confirmLabel = qsTr("Delete");
+        deleteDialog.payload = { row: page.deviceRow, file: clip.file };
+        deleteDialog.open();
     }
-    onShowThumbsChanged: if (showThumbs) player.stop()
-    function thumbCount() {
-        var n = 0;
-        for (var i = 0; i < thumbDays.length; i++)
-            n += thumbDays[i].clips.length;
-        return n;
-    }
-    // Plays a clip picked in the thumbnail view: its day, from its start.
-    function openNasClip(day, startSec) {
-        page.thumbView = false;
+
+    // Plays a remote storage clip picked on the Thumbnails tab: that camera
+    // and day, from the clip's start.
+    function openRemoteClip(row, year, month, day, startSec) {
+        setPaneCount(1);
         page.missedEvent = null;
-        page.selYear = page.calYear;
-        page.selMonth = page.calMonth;
+        page.selYear = year;
+        page.selMonth = month;
         page.selDay = day;
         page.gridSegs = ({});
         page.gridEvents = ({});
@@ -148,7 +212,12 @@ Item {
         page.playheadSecs = startSec;
         page._pendingPlaySecs = startSec;
         timeline.centerOn(startSec, 1);
-        page.refresh();
+        var switching = !page.remoteFor(row) || deviceCombo.currentIndex !== row;
+        page.setRemoteFor(row, true);  // switching source reloads
+        if (deviceCombo.currentIndex !== row)
+            deviceCombo.currentIndex = row; // and so does switching camera
+        else if (!switching)
+            page.refresh();
     }
 
     // Recorded-playback speed, like the official client's 1x..16x.
@@ -165,6 +234,7 @@ Item {
     onDeviceRowChanged: {
         useBaichuan = false; // that was the previous camera's firmware
         dayEvents = [];      // and those were its detections
+        probeOnboard();
     }
     // Not for NVR channels; see PlaybackPane.flvFallbackAllowed().
     function flvFallbackAllowed() {
@@ -264,10 +334,10 @@ Item {
         property string hiddenKinds: ""
         // Remember SD/HD across restarts: event jumps and Play use it.
         property alias hdMode: page.hdMode
-        // Whether Playback reads the cameras' remote storage (each camera's
-        // folder is its own setting, in Settings → Storage).
+        // Per camera ("hostId:channel": true/false), JSON: whether Playback
+        // reads its remote storage. nasSource was the single choice before.
+        property string remoteSources: "{}"
         property bool nasSource: false
-        property alias thumbView: page.thumbView
         property alias playSpeed: page.playSpeed
         // When a recording ends, play the next one of the day.
         property bool autoNext: true
@@ -447,7 +517,10 @@ Item {
     // False when the Playback page isn't on screen — stop streaming so a Baichuan
     // session (or FLV stream) isn't left running on the connection-limited NVR.
     property bool active: true
-    onActiveChanged: if (!active) { _suppressResume = true; player.stop(); stopAllPanes(); }
+    onActiveChanged: {
+        if (!active) { _suppressResume = true; player.stop(); stopAllPanes(); }
+        else probeOnboard();
+    }
 
     // Advance the playhead in realtime while streaming, so the timeline cursor
     // tracks the current position (and play/pause resumes from where you are).
@@ -819,17 +892,6 @@ Item {
         onCancelRequested: Devices.cancelExport()
     }
     FolderDialog {
-        id: nasFolderDialog
-        title: qsTr("Remote storage folder for %1").arg(Devices.nameAt(page.deviceRow))
-        currentFolder: page.remoteFolder !== "" ? "file://" + page.remoteFolder
-                       : StandardPaths.writableLocation(StandardPaths.HomeLocation)
-        onAccepted: {
-            Devices.setRemoteFolderAt(page.deviceRow,
-                decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, "")));
-            pbStore.nasSource = true;
-        }
-    }
-    FolderDialog {
         id: exportFolderDialog
         title: qsTr("Save exported clips to")
         currentFolder: "file://" + page.exportFolderShown
@@ -940,9 +1002,9 @@ Item {
     function openAt(hostId, channel, timestamp, onNas) {
         // Event jump targets one specific camera and moment — single-pane flow.
         setPaneCount(1);
-        page.thumbView = false;
+        var jumpRow = Devices.rowOfHostChannel(hostId, channel);
         if (onNas)
-            pbStore.nasSource = true;
+            page.setRemoteFor(jumpRow, true);
         page.missedEvent = null;
         page._jumpEvent = Events.eventAt(hostId, channel, timestamp);
         page._jumpTimestamp = timestamp;
@@ -1002,9 +1064,7 @@ Item {
             }
             if (row === page.deviceRow) {
                 timeline.segments = segments;
-                // The thumbnail view shows the month's count instead.
-                if (!page.showThumbs)
-                    statusText.text = page.nasMode ? qsTr("Clips in remote storage: %1").arg(segments.length)
+                statusText.text = page.nasMode ? qsTr("Clips in remote storage: %1").arg(segments.length)
                                                    : segments.length + qsTr(" recordings");
                 // Detection markers: the inbox's at once, the device's full list
                 // when its event search answers.
@@ -1052,21 +1112,17 @@ Item {
                 }
             }
         }
-        function onNasMonthClipsFound(row, year, month, clips) {
-            if (row !== page.deviceRow || year !== page.calYear || month !== page.calMonth
-                || !page.showThumbs)
+        // A remote clip deleted (here or on the Thumbnails tab): let go of it
+        // if it's playing, and read the day again.
+        function onRemoteClipDeleted(row, file) {
+            if (row !== page.deviceRow || !page.nasMode || page.paneCount !== 1)
                 return;
-            // Newest first, grouped by day.
-            var byDay = [];
-            for (var i = clips.length - 1; i >= 0; i--) {
-                var c = clips[i];
-                if (byDay.length === 0 || byDay[byDay.length - 1].day !== c.day)
-                    byDay.push({ day: c.day, clips: [] });
-                byDay[byDay.length - 1].clips.push(c);
+            if (page._nasPlaying && page._nasPlaying.file === file) {
+                page._suppressResume = true;
+                page._nasPlaying = null;
+                player.stop();
             }
-            page.thumbDays = byDay;
-            page.thumbsLoading = false;
-            statusText.text = qsTr("Clips this month: %1").arg(clips.length);
+            page.refresh();
         }
         function onRecordingDaysFound(row, year, month, days) {
             if (row !== page.calRow())
@@ -1208,92 +1264,72 @@ Item {
                         }
                     }
                 }
-                // Where recordings come from: the cameras' own storage, or the
-                // clips they saved to remote storage.
-                Rectangle { width: 1; height: 20; color: Theme.border }
-                Repeater {
-                    model: [{ nas: false, label: qsTr("Camera") }, { nas: true, label: qsTr("Remote storage") }]
-                    Rectangle {
-                        required property var modelData
-                        readonly property bool on: page.nasMode === modelData.nas
-                        width: srcText.implicitWidth + 20; height: 26; radius: Theme.radius
-                        color: on ? Theme.accentDim : srcHover.hovered ? Theme.surfaceAlt : Theme.surface
-                        border.color: Theme.border
-                        Text {
-                            id: srcText
-                            anchors.centerIn: parent
-                            text: parent.modelData.label
-                            color: parent.on ? Theme.text : Theme.textMuted
-                            font.pixelSize: 12
-                        }
-                        HoverHandler { id: srcHover }
-                        TapHandler { onTapped: page.chooseSource(parent.modelData.nas) }
-                        ToolTip {
-                            visible: srcHover.hovered
-                            delay: 500
-                            x: (parent.width - width) / 2
-                            y: parent.height + 6
-                            contentItem: Text {
-                                text: !modelData.nas ? qsTr("Recordings in onboard storage")
-                                    : page.remoteFolder !== "" ? qsTr("Clips in %1").arg(page.shortPath(page.remoteFolder))
-                                    : qsTr("Choose the folder %1 saves its clips to").arg(Devices.nameAt(page.deviceRow))
-                                color: Theme.text; font.pixelSize: 11
-                            }
-                            background: Rectangle { color: Theme.surfaceAlt
-                                                    border.color: Theme.border; radius: 4 }
-                        }
-                    }
+                // Where this camera's recordings come from: its own storage, or
+                // the clips it saved to remote storage (set in Settings →
+                // Storage). In the grid, each camera plays from its own choice.
+                Rectangle { visible: page.paneCount === 1; width: 1; height: 20; color: Theme.border }
+                Text {
+                    visible: page.paneCount === 1
+                    text: qsTr("Storage")
+                    color: Theme.textSoft
+                    font.pixelSize: 12
                 }
                 Rectangle {
-                    visible: page.nasMode && page.paneCount === 1
-                    width: 30; height: 26; radius: Theme.radius
-                    color: nasDirHover.hovered ? Theme.surfaceAlt : Theme.surface
+                    id: srcToggle
+                    visible: page.paneCount === 1
+                    readonly property bool remoteOk: page.hasRemote(page.deviceRow)
+                    width: srcRow.implicitWidth + 4; height: 26; radius: 13
+                    color: Theme.surface
                     border.color: Theme.border
-                    Text { anchors.centerIn: parent; text: "\u2026"; color: Theme.text; font.pixelSize: 13 }
-                    HoverHandler { id: nasDirHover }
-                    TapHandler { onTapped: nasFolderDialog.open() }
-                    ToolTip {
-                        visible: nasDirHover.hovered
-                        delay: 500
-                        x: (parent.width - width) / 2
-                        y: parent.height + 6
-                        contentItem: Text {
-                            text: page.remoteFolder !== ""
-                                  ? qsTr("Change %1's remote storage folder (%2)").arg(Devices.nameAt(page.deviceRow))
-                                        .arg(page.shortPath(page.remoteFolder))
-                                  : qsTr("Choose %1's remote storage folder").arg(Devices.nameAt(page.deviceRow))
-                            color: Theme.text; font.pixelSize: 11
-                        }
-                        background: Rectangle { color: Theme.surfaceAlt
-                                                border.color: Theme.border; radius: 4 }
-                    }
-                }
-                Rectangle {
-                    visible: page.nasMode && page.paneCount === 1
-                    width: thumbBtnText.implicitWidth + 20; height: 26; radius: Theme.radius
-                    color: page.thumbView ? Theme.accentDim
-                         : thumbBtnHover.hovered ? Theme.surfaceAlt : Theme.surface
-                    border.color: Theme.border
-                    Text {
-                        id: thumbBtnText
+                    Accessible.role: Accessible.PageTabList
+                    Accessible.name: qsTr("Storage")
+                    Row {
+                        id: srcRow
                         anchors.centerIn: parent
-                        text: "\u25A6 " + qsTr("Thumbnails")
-                        color: page.thumbView ? Theme.text : Theme.textMuted
-                        font.pixelSize: 12
-                    }
-                    HoverHandler { id: thumbBtnHover }
-                    TapHandler { onTapped: page.thumbView = !page.thumbView }
-                    ToolTip {
-                        visible: thumbBtnHover.hovered
-                        delay: 500
-                        x: (parent.width - width) / 2
-                        y: parent.height + 6
-                        contentItem: Text {
-                            text: qsTr("Every clip of the month as a picture, newest first")
-                            color: Theme.text; font.pixelSize: 11
+                        spacing: 0
+                        Repeater {
+                            model: [{ nas: false, label: qsTr("Onboard") }, { nas: true, label: qsTr("Remote") }]
+                            Rectangle {
+                                id: seg
+                                required property var modelData
+                                readonly property bool on: page.nasMode === modelData.nas
+                                readonly property bool usable: modelData.nas ? srcToggle.remoteOk
+                                                                             : page.hasOnboard(page.deviceRow)
+                                width: segText.implicitWidth + 22; height: 22; radius: 11
+                                color: on ? Theme.accent : segHover.hovered && usable ? Theme.surfaceAlt : "transparent"
+                                Accessible.role: Accessible.PageTab
+                                Accessible.name: modelData.label
+                                Accessible.checked: on
+                                Text {
+                                    id: segText
+                                    anchors.centerIn: parent
+                                    text: seg.modelData.label
+                                    color: seg.on ? "white" : seg.usable ? Theme.textSoft : Theme.textMuted
+                                    opacity: seg.usable ? 1 : 0.5
+                                    font.pixelSize: 12
+                                    font.weight: seg.on ? Font.DemiBold : Font.Normal
+                                }
+                                HoverHandler { id: segHover; cursorShape: seg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler { onTapped: if (seg.usable) page.chooseSource(seg.modelData.nas) }
+                                ToolTip {
+                                    visible: segHover.hovered
+                                    delay: 500
+                                    x: (parent.width - width) / 2
+                                    y: parent.height + 8
+                                    contentItem: Text {
+                                        text: !seg.modelData.nas
+                                              ? (seg.usable ? qsTr("Recordings in onboard storage")
+                                                            : qsTr("%1 has no onboard storage").arg(Devices.nameAt(page.deviceRow)))
+                                            : seg.usable ? qsTr("Recordings in remote storage")
+                                            : qsTr("Set %1's remote storage folder in Settings → Storage")
+                                                  .arg(Devices.nameAt(page.deviceRow))
+                                        color: Theme.text; font.pixelSize: 11
+                                    }
+                                    background: Rectangle { color: Theme.surfaceAlt
+                                                            border.color: Theme.border; radius: 4 }
+                                }
+                            }
                         }
-                        background: Rectangle { color: Theme.surfaceAlt
-                                                border.color: Theme.border; radius: 4 }
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -1307,7 +1343,7 @@ Item {
 
             Rectangle {
                 id: videoBox
-                visible: page.paneCount === 1 && !page.showThumbs
+                visible: page.paneCount === 1
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 color: Theme.paneBackground
@@ -1371,7 +1407,15 @@ Item {
                         acceptedButtons: Qt.LeftButton
                         property real lastX: 0
                         property real lastY: 0
-                        cursorShape: videoBox.zoom > 1.0 ? Qt.OpenHandCursor : Qt.ArrowCursor
+                        cursorShape: videoBox.zoom > 1.0 ? Qt.OpenHandCursor : Qt.PointingHandCursor
+                        // A click (not the end of a pan) plays or pauses.
+                        property real pressX: 0
+                        property real pressY: 0
+                        onClicked: (m) => {
+                            if (Math.abs(m.x - pressX) > 4 || Math.abs(m.y - pressY) > 4)
+                                return;
+                            page.togglePlay(player.state === StreamPlayer.Streaming);
+                        }
                         // Pin the zoomed footage to the viewport edges (no panning
                         // it off into empty space; zooming out reels it back in).
                         function clampPan() {
@@ -1380,7 +1424,7 @@ Item {
                             videoBox.panX = Math.max(-mx, Math.min(mx, videoBox.panX));
                             videoBox.panY = Math.max(-my, Math.min(my, videoBox.panY));
                         }
-                        onPressed: (m) => { lastX = m.x; lastY = m.y; }
+                        onPressed: (m) => { lastX = m.x; lastY = m.y; pressX = m.x; pressY = m.y; }
                         onPositionChanged: (m) => {
                             if (videoBox.zoom > 1.0 && (m.buttons & Qt.LeftButton)) {
                                 videoBox.panX += (m.x - lastX);
@@ -1530,116 +1574,6 @@ Item {
                 }
             }
 
-            // ---- Thumbnail view (NAS, single camera) ------------------------
-            Rectangle {
-                visible: page.showThumbs
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                color: Theme.paneBackground
-                border.color: Theme.border
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: page.thumbDays.length === 0
-                    text: page.thumbsLoading ? qsTr("Reading remote storage\u2026")
-                                             : qsTr("No clips this month")
-                    color: Theme.textMuted
-                    font.pixelSize: 13
-                }
-
-                ListView {
-                    id: thumbList
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    clip: true
-                    model: page.thumbDays
-                    spacing: 6
-                    cacheBuffer: 600
-                    boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar {}
-                    // Scrolls to a day picked on the calendar.
-                    function showDay(day) {
-                        for (var i = 0; i < page.thumbDays.length; i++) {
-                            if (page.thumbDays[i].day <= day) {
-                                positionViewAtIndex(i, ListView.Beginning);
-                                return;
-                            }
-                        }
-                    }
-                    delegate: Column {
-                        id: dayBlock
-                        required property var modelData
-                        width: thumbList.width
-                        topPadding: 8
-                        spacing: 6
-                        Text {
-                            leftPadding: 12
-                            readonly property int count: dayBlock.modelData.clips.length
-                            text: Qt.formatDate(new Date(page.calYear, page.calMonth - 1,
-                                                         dayBlock.modelData.day), "dddd, MMMM d")
-                                  + "  (" + (count === 1 ? qsTr("1 recording")
-                                                         : qsTr("%1 recordings").arg(count)) + ")"
-                            color: Theme.text
-                            font.pixelSize: 13
-                            font.bold: true
-                        }
-                        Flow {
-                            id: dayFlow
-                            x: 12
-                            width: parent.width - 24
-                            spacing: 8
-                            // Cells stretch to fill the row evenly.
-                            readonly property int columns: Math.max(1, Math.floor((width + spacing) / (200 + spacing)))
-                            readonly property real cellWidth: (width - (columns - 1) * spacing) / columns
-                            Repeater {
-                                model: dayBlock.modelData.clips
-                                Rectangle {
-                                    id: cell
-                                    required property var modelData
-                                    width: dayFlow.cellWidth
-                                    height: width * 0.75 + 22
-                                    radius: 4
-                                    color: cellHover.hovered ? Theme.surfaceAlt : Theme.surface
-                                    border.color: cellHover.hovered ? Theme.accent : Theme.border
-                                    Image {
-                                        id: cellImage
-                                        x: 2; y: 2
-                                        width: parent.width - 4
-                                        height: width * 0.75
-                                        source: cell.modelData.snapshot
-                                        sourceSize.width: 400
-                                        asynchronous: true
-                                        fillMode: Image.PreserveAspectCrop
-                                        clip: true
-                                    }
-                                    Text {
-                                        anchors.centerIn: cellImage
-                                        visible: cellImage.status !== Image.Ready
-                                        text: cell.modelData.snapshot === "" ? qsTr("No picture") : ""
-                                        color: Theme.textMuted
-                                        font.pixelSize: 11
-                                    }
-                                    Text {
-                                        anchors.bottom: parent.bottom
-                                        anchors.bottomMargin: 3
-                                        x: 6
-                                        text: "\u25B6 " + page.hms(cell.modelData.start)
-                                        color: Theme.text
-                                        font.pixelSize: 12
-                                    }
-                                    HoverHandler { id: cellHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler {
-                                        onTapped: page.openNasClip(dayBlock.modelData.day,
-                                                                   cell.modelData.start)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                WheelScroll { flickable: thumbList }
-            }
-
             // ---- Synced 4-camera grid (paneCount === 4) --------------------
             // A pane belongs to a CAMERA and is positioned by its slot — the
             // same architecture as the live grid. Rearranging moves the pane,
@@ -1697,7 +1631,7 @@ Item {
                         label: name
                         viewRotation: rotationOverride
                         segments: page.gridSegs[index] || []
-                        nasMode: page.nasMode
+                        nasMode: page.remoteFor(index)
                         playheadSecs: page.playheadSecs
                         // HD only while maximized; restoring forces SD (the pane
                         // handles the switch-back itself when this goes false).
@@ -1748,7 +1682,7 @@ Item {
                 readonly property real length: seg ? Math.max(1, seg.end - seg.start) : 1
                 // Kept in place between recordings (just emptied), so the video
                 // above doesn't jump in size each time a clip ends.
-                visible: page.paneCount === 1 && !page.showThumbs
+                visible: page.paneCount === 1
                 Layout.fillWidth: true
                 spacing: 8
                 property real _lastSeek: -1
@@ -1925,15 +1859,7 @@ Item {
                         : player.state === StreamPlayer.Streaming
                     glyph: playing ? "⏸" : "▶"
                     tip: playing ? qsTr("Pause") : qsTr("Play")
-                    onActivated: {
-                        if (playing) {
-                            page._suppressResume = true;
-                            if (page.paneCount === 4) page.stopAllPanes();
-                            else player.stop();
-                        } else {
-                            page.playPressed();
-                        }
-                    }
+                    onActivated: page.togglePlay(playing)
                 }
                 Ctl { glyph: "⏹"; tip: qsTr("Stop")
                       onActivated: { page._suppressResume = true;
@@ -1949,6 +1875,33 @@ Item {
                     tip: qsTr("Next recording")
                     opacity: page.adjacentRecording(1) ? 1 : 0.4
                     onActivated: page.playAdjacent(1)
+                }
+                // Delete the remote clip at the playhead, when this computer may.
+                Rectangle {
+                    readonly property var clip: page.nasMode && page.paneCount === 1
+                        ? NasClips.clipAt(timeline.segments, page.playheadSecs) : null
+                    visible: !!clip && clip.deletable === true
+                    width: 34; height: 30; radius: Theme.radius
+                    color: delHover.hovered ? Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.15)
+                                            : Theme.surface
+                    border.color: delHover.hovered ? Theme.dangerBorder : Theme.border
+                    IconImage {
+                        anchors.centerIn: parent
+                        source: "qrc:/icons/ui/delete.png"
+                        sourceSize: Qt.size(18, 18)
+                        color: delHover.hovered ? Theme.dangerText : Theme.text
+                    }
+                    HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: page.confirmDeleteClip(parent.clip) }
+                    ToolTip {
+                        visible: delHover.hovered
+                        delay: 500
+                        x: (parent.width - width) / 2
+                        y: -height - 8
+                        contentItem: Text { text: qsTr("Delete this recording from remote storage")
+                                            color: Theme.text; font.pixelSize: 11 }
+                        background: Rectangle { color: Theme.surfaceAlt; border.color: Theme.border; radius: 4 }
+                    }
                 }
                 Rectangle {
                     width: autoNextText.implicitWidth + 20; height: 30; radius: Theme.radius
@@ -2198,8 +2151,6 @@ Item {
                     page.gridEvents = ({});
                     page.dayEvents = [];
                     page.refresh();
-                    if (page.showThumbs)
-                        thumbList.showDay(d);
                 }
             }
         }
