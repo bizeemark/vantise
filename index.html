@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Vantise Flatpak repo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}
+code,pre{background:#f2f2f2;border-radius:4px;padding:.1em .3em}pre{padding:.8em;overflow:auto}</style>
+<h1>Vantise Flatpak repo</h1>
+<p>Install Vantise so that Flatpak (and Discover or GNOME Software) keeps it up to date:</p>
+<pre>flatpak install --user https://bizeemark.github.io/vantise/vantise.flatpakref</pre>
+<p>Or add the repo, then install from it:</p>
+<pre>flatpak remote-add --user --if-not-exists vantise https://bizeemark.github.io/vantise/vantise.flatpakrepo
+flatpak install --user vantise io.github.bizeemark.Vantise</pre>
+<p>Releases and source: <a href="https://github.com/bizeemark/vantise">github.com/bizeemark/vantise</a></p>
