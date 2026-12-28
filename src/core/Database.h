@@ -49,7 +49,9 @@ public:
     qint64 addHost(const HostRecord &rec);
     bool removeHost(qint64 id);
     bool updateHost(const HostRecord &rec);
+    // In the user's order (setHostOrder), then the order they were added.
     QVector<HostRecord> hosts() const;
+    bool setHostOrder(const QVector<qint64> &ids);
 
     // Events (motion / AI detections), newest first.
     qint64 addEvent(const EventRecord &rec);

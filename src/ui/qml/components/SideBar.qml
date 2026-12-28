@@ -69,11 +69,12 @@ Rectangle {
         }
 
         ListView {
+            id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.leftMargin: 10
             Layout.rightMargin: 10
-            model: Devices
+            model: Devices.ordered
             clip: true
             spacing: 2
 
@@ -220,6 +221,7 @@ Rectangle {
                 }
                 HoverHandler { id: nvrHover; enabled: nvrHeader.isNvr }
                 MouseArea {
+                    id: headerArea
                     enabled: nvrHeader.isNvr
                     anchors.fill: parent
                     hoverEnabled: true
@@ -228,11 +230,41 @@ Rectangle {
                     // Left-click expands/collapses the camera list; only
                     // right-click brings up the management menu.
                     onClicked: (m) => {
+                        if (dragging)
+                            return;
                         if (m.button === Qt.RightButton)
                             nvrMenu.popup();
                         else
                             root.toggleCollapse(nvrHeader.section);
                     }
+                    // Dragging it moves the NVR, with its cameras, in the list.
+                    preventStealing: dragging || !touch
+                    property real pressX: 0
+                    property real pressY: 0
+                    property bool touch: false
+                    property bool dragging: false
+                    onPressed: (m) => {
+                        pressX = m.x; pressY = m.y; dragging = false;
+                        touch = m.source !== Qt.MouseEventNotSynthesized;
+                    }
+                    onPositionChanged: (m) => {
+                        if (!(m.buttons & Qt.LeftButton))
+                            return;
+                        if (!dragging && nvrHeader.host
+                            && root.isDrag(m.x - pressX, m.y - pressY, touch)) {
+                            dragging = true;
+                            dragCard.pickUp(nvrHeader.host.name, parseInt(nvrHeader.section), -1);
+                        }
+                        if (dragging)
+                            dragCard.moveTo(headerArea, m.x, m.y);
+                    }
+                    onReleased: if (dragging) dragCard.drop()
+                    onCanceled: {
+                        if (dragging)
+                            dragCard.cancel();
+                        dragging = false;
+                    }
+                    Component.onDestruction: if (dragging) dragCard.cancel()
                 }
                 ThemedMenu {
                     id: nvrMenu
@@ -263,6 +295,9 @@ Rectangle {
                 required property string model
                 required property string kind
                 required property int hostId
+                required property int channel
+                // The device row; `index` is only the place in this list.
+                function row() { return Devices.rowOfHostChannel(hostId, channel); }
                 required property bool online
                 required property int batteryPercent
                 required property bool batteryCharging
@@ -399,52 +434,19 @@ Rectangle {
                         }
                     }
                 }
-                // Dragged into a Live View cell to put this camera there. Lives in
-                // the window overlay so the list delegate's clip doesn't cut it off.
-                Item {
-                    id: camDrag
-                    parent: Window.contentItem
-                    width: 190
-                    height: 56
-                    visible: Drag.active
-                    z: 100
-                    Drag.active: false
-                    Drag.keys: ["reolink/camera"]
-                    Drag.hotSpot: Qt.point(width / 2, height / 2)
-                    property int deviceRow: camRow.index
-                    property int sourcePane: -1   // not from the grid
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Theme.radius
-                        color: Theme.surface
-                        border.color: Theme.accent
-                        border.width: 2
-                        opacity: 0.95
-                        Text {
-                            anchors.centerIn: parent
-                            width: parent.width - 16
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            text: camRow.name
-                            color: Theme.text
-                            font.pixelSize: 12
-                        }
-                    }
-                }
-
                 MouseArea {
                     id: delegateArea
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    // Only claim the gesture once it's clearly a sideways drag,
-                    // so flicking the list vertically still scrolls it.
-                    preventStealing: dragging
+                    // With a mouse any drag picks the row up (the wheel scrolls);
+                    // with a finger only a sideways one, so a swipe still scrolls.
+                    preventStealing: dragging || !touch
 
                     property real pressX: 0
                     property real pressY: 0
+                    property bool touch: false
                     property bool dragging: false
 
                     // Left-click opens the camera full-size in Live View;
@@ -455,51 +457,43 @@ Rectangle {
                         if (m.button === Qt.RightButton)
                             camMenu.popup();
                         else
-                            root.deviceClicked(camRow.index);
+                            root.deviceClicked(camRow.row());
                     }
-                    onPressed: (m) => { pressX = m.x; pressY = m.y; dragging = false; }
+                    onPressed: (m) => {
+                        pressX = m.x; pressY = m.y; dragging = false;
+                        touch = m.source !== Qt.MouseEventNotSynthesized;
+                    }
                     onPositionChanged: (m) => {
                         if (!(m.buttons & Qt.LeftButton))
                             return;
-                        var dx = m.x - pressX;
-                        var dy = m.y - pressY;
-                        // Horizontal intent starts a drag; vertical belongs to the list.
-                        if (!dragging && Math.abs(dx) > Theme.dragThreshold
-                            && Math.abs(dx) > Math.abs(dy)) {
+                        if (!dragging && root.isDrag(m.x - pressX, m.y - pressY, touch)) {
                             dragging = true;
-                            camDrag.Drag.active = true;
+                            dragCard.pickUp(camRow.name, camRow.hostId, camRow.row());
                         }
-                        if (dragging) {
-                            var p = mapToItem(camDrag.parent, m.x, m.y);
-                            camDrag.x = p.x - camDrag.width / 2;
-                            camDrag.y = p.y - camDrag.height / 2;
-                        }
+                        if (dragging)
+                            dragCard.moveTo(delegateArea, m.x, m.y);
                     }
-                    onReleased: {
-                        if (!dragging)
-                            return;
-                        camDrag.Drag.drop();
-                        camDrag.Drag.active = false;
-                    }
+                    onReleased: if (dragging) dragCard.drop()
                     onCanceled: {
-                        if (!dragging)
-                            return;
-                        camDrag.Drag.active = false;
+                        if (dragging)
+                            dragCard.cancel();
                         dragging = false;
                     }
+                    // The rows are rebuilt when a device (re)connects.
+                    Component.onDestruction: if (dragging) dragCard.cancel()
                 }
 
                 ThemedMenu {
                     id: camMenu
                     ThemedMenuItem { text: qsTr("Properties")
-                               onTriggered: root.cameraProperties(camRow.index) }
+                               onTriggered: root.cameraProperties(camRow.row()) }
                     ThemedMenuItem { text: qsTr("Settings")
-                               onTriggered: root.openSettings(camRow.index) }
+                               onTriggered: root.openSettings(camRow.row()) }
                     ThemedMenuSeparator {}
                     ThemedMenuItem { text: qsTr("Reconnect")
-                               onTriggered: Devices.reconnect(camRow.index) }
+                               onTriggered: Devices.reconnect(camRow.row()) }
                     ThemedMenuItem { text: qsTr("Update credentials…")
-                               onTriggered: credsDialog.openFor(camRow.index) }
+                               onTriggered: credsDialog.openFor(camRow.row()) }
                     ThemedMenuSeparator {}
                     // For cameras our rotation heuristics can't know (issue #3):
                     // each click turns the view another 90° — cycle until right.
@@ -507,21 +501,21 @@ Rectangle {
                         text: camRow.rotationOverride !== 0
                               ? qsTr("Rotate view 90° (now %1°)").arg(camRow.rotationOverride)
                               : qsTr("Rotate view 90°")
-                        onTriggered: Devices.setRotationOverride(camRow.index,
+                        onTriggered: Devices.setRotationOverride(camRow.row(),
                                                                  camRow.rotationOverride + 90)
                     }
                     ThemedMenuItem {
                         visible: camRow.rotationOverride !== 0
                         height: visible ? implicitHeight : 0
                         text: qsTr("Reset rotation")
-                        onTriggered: Devices.setRotationOverride(camRow.index, 0)
+                        onTriggered: Devices.setRotationOverride(camRow.row(), 0)
                     }
                     ThemedMenuSeparator {}
                     // Standalone cameras are their own host and can be removed here;
                     // an NVR's channels are managed on the NVR (remove it whole).
                     ThemedMenuItem {
                         text: camRow.underNvr ? qsTr("Remove NVR…") : qsTr("Remove device")
-                        onTriggered: Devices.removeDevice(camRow.index)
+                        onTriggered: Devices.removeDevice(camRow.row())
                     }
                 }
             }
@@ -533,6 +527,158 @@ Rectangle {
                 color: Theme.textMuted
                 font.pixelSize: 12
                 horizontalAlignment: Text.AlignHCenter
+            }
+
+            // ---- Reordering: a row dropped back on the list ----
+            DropArea {
+                id: orderDrop
+                parent: list // the viewport, not the scrolling content
+                anchors.fill: parent
+                keys: ["reolink/camera", "reolink/host"]
+                property int before: -1       // host to drop in front of; -1 = the end
+                property real lineY: -1       // where that is; -1 = nowhere new
+
+                function update(y) {
+                    var t = list.dropTarget(y + list.contentY, dragCard.hostId);
+                    before = t.before;
+                    lineY = t.moves ? Math.max(0, Math.min(height - 2, t.y - list.contentY)) : -1;
+                }
+                onEntered: (drag) => {
+                    if (drag.source === dragCard) // not a pane from the grid
+                        update(drag.y);
+                    else
+                        drag.accepted = false;
+                }
+                onPositionChanged: (drag) => update(drag.y)
+                onExited: lineY = -1
+                onDropped: {
+                    if (lineY >= 0)
+                        // After this event: moving rebuilds the row being dragged.
+                        Qt.callLater(list.moveHost, dragCard.hostId, before);
+                    lineY = -1;
+                }
+                // Held near an edge, the list scrolls.
+                Timer {
+                    interval: 16
+                    repeat: true
+                    running: orderDrop.containsDrag
+                    onTriggered: {
+                        var y = orderDrop.drag.y;
+                        var step = y < 24 ? -5 : y > list.height - 24 ? 5 : 0;
+                        var top = list.originY;
+                        var to = Math.max(top, Math.min(top + Math.max(0, list.contentHeight - list.height),
+                                                        list.contentY + step));
+                        if (step !== 0 && to !== list.contentY) {
+                            list.contentY = to;
+                            orderDrop.update(y);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                parent: list
+                visible: orderDrop.lineY >= 0
+                y: orderDrop.lineY
+                width: parent.width
+                height: 2
+                radius: 1
+                color: Theme.accent
+                z: 5
+            }
+
+            function moveHost(hostId, before) {
+                var y = contentY;
+                Devices.moveHost(hostId, before);
+                forceLayout();
+                contentY = y; // the list starts over at the top
+                returnToBounds();
+            }
+
+            // Where a host dropped at content height y goes. An NVR and its
+            // cameras are one block: above its middle is before it, below after.
+            function dropTarget(y, hostId) {
+                var at = y;
+                var item = null;
+                // Over a header or a gap: the row under it.
+                while (at < originY + contentHeight && !(item = itemAt(width / 2, at)))
+                    at += 2;
+                var hosts = Devices.hostIds();
+                var starts = [0]; // each host's first place in the list
+                for (var i = 0; i < hosts.length; i++)
+                    starts.push(starts[i] + Devices.hostInfo(hosts[i]).channelCount);
+                var to = hosts.length;
+                if (item) {
+                    to = hosts.indexOf(item.hostId);
+                    var into = item.index - starts[to] + (y - Math.min(y, item.y)) / item.height;
+                    if (into > (starts[to + 1] - starts[to]) / 2)
+                        to++;
+                }
+                var from = hosts.indexOf(hostId);
+                var prev = starts[to] > 0 ? itemAtIndex(starts[to] - 1) : null;
+                return {
+                    before: to < hosts.length ? hosts[to] : -1,
+                    moves: from >= 0 && to !== from && to !== from + 1,
+                    y: starts[to] === 0 ? originY : prev ? prev.y + prev.height : contentY
+                };
+            }
+        }
+    }
+
+    // A mouse may drag a row any way; a finger only sideways (up/down scrolls).
+    function isDrag(dx, dy, touch) {
+        return touch ? Math.abs(dx) > Theme.dragThreshold && Math.abs(dx) > Math.abs(dy)
+                     : Math.hypot(dx, dy) > Theme.dragThreshold;
+    }
+
+    // What's being dragged from the list: onto a Live View or Playback pane to
+    // put that camera there, or up and down the list to reorder it. In the
+    // window overlay so the list doesn't clip it, and beside the pointer so it
+    // doesn't cover the line showing where it would go.
+    Item {
+        id: dragCard
+        parent: Window.contentItem
+        width: 170
+        height: 40
+        visible: Drag.active
+        z: 100
+        Drag.active: false
+        // An NVR only moves in the list; a pane takes one camera.
+        Drag.keys: [deviceRow >= 0 ? "reolink/camera" : "reolink/host"]
+        Drag.hotSpot: Qt.point(-14, height / 2)
+        property int deviceRow: -1
+        property int sourcePane: -1   // not from the grid
+        property int hostId: -1
+        property string label: ""
+
+        function pickUp(name, host, row) {
+            label = name;
+            hostId = host;
+            deviceRow = row;
+        }
+        function moveTo(area, mx, my) {
+            var p = area.mapToItem(parent, mx, my);
+            x = p.x - Drag.hotSpot.x;
+            y = p.y - Drag.hotSpot.y;
+            Drag.active = true;
+        }
+        function drop() { Drag.drop(); Drag.active = false; }
+        function cancel() { Drag.active = false; }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radius
+            color: Theme.surface
+            border.color: Theme.accent
+            border.width: 2
+            opacity: 0.95
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 16
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: dragCard.label
+                color: Theme.text
+                font.pixelSize: 12
             }
         }
     }

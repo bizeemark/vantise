@@ -283,7 +283,7 @@ Item {
                                      onTriggered: Events.cameraFilter = "" }
                     ThemedMenuSeparator {}
                     Instantiator {
-                        model: Devices
+                        model: Devices.ordered
                         delegate: ThemedMenuItem {
                             required property string name
                             text: name

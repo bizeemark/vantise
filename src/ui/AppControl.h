@@ -16,6 +16,9 @@ class AppControl : public QObject
     // Hardware decoding as this run started: video already open keeps its
     // decoder, so a change shows "Restart now" until the next start.
     Q_PROPERTY(bool startHardwareDecode READ startHardwareDecode CONSTANT)
+    // The camera's name in the corner of its Live View picture.
+    Q_PROPERTY(bool showCameraNames READ showCameraNames WRITE setShowCameraNames
+                   NOTIFY showCameraNamesChanged)
 
 public:
     explicit AppControl(QObject *parent = nullptr);
@@ -26,16 +29,21 @@ public:
     QString startLanguage() const { return m_startLanguage; }
     bool startHardwareDecode() const { return m_startHardwareDecode; }
 
+    bool showCameraNames() const { return m_showCameraNames; }
+    void setShowCameraNames(bool on);
+
     Q_INVOKABLE void restart() { emit restartRequested(); }
 
 signals:
     void languageChanged();
+    void showCameraNamesChanged();
     void restartRequested();
 
 private:
     QString m_language;
     QString m_startLanguage;
     bool m_startHardwareDecode = true;
+    bool m_showCameraNames = true;
 };
 
 } // namespace rl

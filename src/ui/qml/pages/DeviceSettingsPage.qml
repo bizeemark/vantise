@@ -1851,6 +1851,13 @@ Item {
                     onClicked: { videoStore.sync(); App.restart(); } }
             }
             SettingsCard {
+                title: qsTr("Live View")
+                SwitchRow { label: qsTr("Show camera names")
+                    hint: qsTr("The name in the top-left corner of each camera's picture.")
+                    checked: App.showCameraNames
+                    onCommit: (v) => App.showCameraNames = v }
+            }
+            SettingsCard {
                 title: qsTr("Closing the window")
                 // Also in the tray menu, which is easy to miss on GNOME (#59).
                 visible: Tray.available

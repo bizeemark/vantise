@@ -104,11 +104,16 @@ bool Database::migrate()
         QStringLiteral("ALTER TABLE hosts ADD COLUMN transport TEXT NOT NULL DEFAULT 'http'"),
     };
 
+    static const QStringList migrationsV4 = {
+        QStringLiteral("ALTER TABLE hosts ADD COLUMN position INTEGER NOT NULL DEFAULT 0"),
+    };
+
     // Ordered migrations; each bumps the stored version by one.
     const QVector<QPair<int, const QStringList *>> steps = {
         {1, &migrationsV1},
         {2, &migrationsV2},
         {3, &migrationsV3},
+        {4, &migrationsV4},
     };
 
     const int current = schemaVersion();
@@ -245,8 +250,9 @@ qint64 Database::addHost(const HostRecord &rec)
 {
     QSqlQuery q(db());
     q.prepare(QStringLiteral(
-        "INSERT INTO hosts (kind, transport, name, addr, port, https, username, model)"
-        " VALUES (:kind, :transport, :name, :addr, :port, :https, :username, :model)"));
+        "INSERT INTO hosts (kind, transport, name, addr, port, https, username, model, position)"
+        " VALUES (:kind, :transport, :name, :addr, :port, :https, :username, :model,"
+        " (SELECT COALESCE(MAX(position), 0) + 1 FROM hosts))"));
     q.bindValue(QStringLiteral(":kind"), rec.kind);
     q.bindValue(QStringLiteral(":transport"), rec.transport == QLatin1String("baichuan")
                                                    ? QStringLiteral("baichuan")
@@ -300,12 +306,39 @@ bool Database::updateHost(const HostRecord &rec)
     return true;
 }
 
+bool Database::setHostOrder(const QVector<qint64> &ids)
+{
+    QSqlDatabase database = db();
+    if (!database.transaction()) {
+        m_lastError = database.lastError().text();
+        return false;
+    }
+    QSqlQuery q(database);
+    q.prepare(QStringLiteral("UPDATE hosts SET position = :pos WHERE id = :id"));
+    for (int i = 0; i < ids.size(); ++i) {
+        q.bindValue(QStringLiteral(":pos"), i + 1);
+        q.bindValue(QStringLiteral(":id"), ids.at(i));
+        if (!q.exec()) {
+            m_lastError = q.lastError().text();
+            database.rollback();
+            return false;
+        }
+    }
+    if (!database.commit()) {
+        m_lastError = database.lastError().text();
+        database.rollback();
+        return false;
+    }
+    return true;
+}
+
 QVector<HostRecord> Database::hosts() const
 {
     QVector<HostRecord> out;
     QSqlQuery q(db());
     if (!q.exec(QStringLiteral(
-            "SELECT id, kind, transport, name, addr, port, https, username, model FROM hosts ORDER BY id")))
+            "SELECT id, kind, transport, name, addr, port, https, username, model FROM hosts"
+            " ORDER BY position, id")))
         return out;
     while (q.next()) {
         HostRecord r;

@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the project is pre-1.0, minor versions may still change behaviour.
 
+## [0.5.5] — 2026-12-28
+
+### Added
+
+- **Reorder the device list.** Drag a device up or down in the sidebar; a
+  line shows where it will go. An NVR moves with all its cameras. The order
+  is remembered, and the camera menus and any Live View panes you haven't
+  arranged yourself follow it. Dragging a camera onto a pane still puts it
+  there. With a mouse, scroll the list with the wheel; swiping still
+  scrolls on a touchscreen.
+- **Hide the camera names on Live View.** Settings → General → Show camera
+  names turns off the name in the corner of each picture.
+
 ## [0.5.4] — 2026-12-13
 
 ### Fixed

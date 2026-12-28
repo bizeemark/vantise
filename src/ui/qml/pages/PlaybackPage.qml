@@ -416,9 +416,7 @@ Item {
             if (row >= 0) used[row] = true;
             g.push(row);
         }
-        var free = [];
-        for (r = 0; r < Devices.count; ++r)
-            if (!used[r]) free.push(r);
+        var free = Devices.orderedRows().filter((r) => !used[r]);
         for (i = 0; i < 4 && free.length > 0; i++)
             if (g[i] < 0) { g[i] = free.shift(); }
         page.gridRows = g;

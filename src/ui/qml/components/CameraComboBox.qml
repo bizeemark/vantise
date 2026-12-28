@@ -6,7 +6,8 @@ import ReolinkApp.Core
 // Dark-themed camera selector backed by the Devices model. Auto-selects the
 // first camera and re-selects after the list changes (an NVR replaces its
 // placeholder row with N channel rows during validation, which would otherwise
-// leave the box empty).
+// leave the box empty). currentIndex is a device row; only the popup lists the
+// cameras in the sidebar's order.
 ComboBox {
     id: combo
     model: Devices
@@ -16,6 +17,11 @@ ComboBox {
     function ensureSelection() {
         if (Devices.count > 0 && (currentIndex < 0 || currentIndex >= Devices.count))
             currentIndex = 0;
+    }
+    function pick(row) {
+        currentIndex = row;
+        activated(row);
+        popup.close(); // last: it takes the clicked delegate with it
     }
     Component.onCompleted: ensureSelection()
     Connections {
@@ -48,13 +54,17 @@ ComboBox {
         font.pixelSize: 12
     }
 
-    delegate: ItemDelegate {
+    // Used by the popup's list below, not by the ComboBox itself.
+    readonly property Component cameraDelegate: ItemDelegate {
         width: ListView.view ? ListView.view.width : combo.width
         height: 34
-        required property int index
+        required property int hostId
+        required property int channel
         required property string name
         required property bool online
-        highlighted: combo.highlightedIndex === index
+        function row() { return Devices.rowOfHostChannel(hostId, channel); }
+        highlighted: hovered || (Devices.count, combo.highlightedIndex === row())
+        onClicked: combo.pick(row())
         contentItem: Row {
             spacing: 8
             Rectangle {
@@ -83,8 +93,8 @@ ComboBox {
             id: listView
             clip: true
             implicitHeight: contentHeight
-            model: combo.popup.visible ? combo.delegateModel : null
-            currentIndex: combo.highlightedIndex
+            model: combo.popup.visible ? Devices.ordered : null
+            delegate: combo.cameraDelegate
             ScrollIndicator.vertical: ScrollIndicator {}
         }
         background: Rectangle {

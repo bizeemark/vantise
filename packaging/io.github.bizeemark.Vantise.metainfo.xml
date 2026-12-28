@@ -28,6 +28,9 @@
     <category>Video</category>
   </categories>
   <releases>
+    <release version="0.5.5" date="2026-12-28">
+      <description><p>Drag devices up and down in the sidebar to reorder them, and turn off the camera names shown on Live View in Settings, General.</p></description>
+    </release>
     <release version="0.5.4" date="2026-12-13">
       <description><p>Publishes 0.5.3's zoom-toward-the-pointer change to the Flatpak repo, which a release-script fault had kept out.</p></description>
     </release>

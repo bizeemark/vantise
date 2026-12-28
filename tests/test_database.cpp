@@ -10,7 +10,7 @@ class TestDatabase : public QObject
     Q_OBJECT
 
     // Current schema version; bump alongside new migrations in Database.cpp.
-    static constexpr int kSchemaVersion = 3;
+    static constexpr int kSchemaVersion = 4;
 
 private slots:
     void migratesToCurrent()
@@ -116,6 +116,32 @@ private slots:
 
         QVERIFY(db.removeHost(id));
         QCOMPARE(db.hosts().size(), 0);
+    }
+
+    void hostOrder()
+    {
+        QTemporaryDir dir;
+        Database db(dir.filePath("t.db"), QStringLiteral("test_order"));
+        QVERIFY(db.open());
+        auto add = [&db](const char *name) {
+            HostRecord rec;
+            rec.kind = QStringLiteral("camera");
+            rec.name = QString::fromLatin1(name);
+            rec.addr = rec.name;
+            return db.addHost(rec);
+        };
+        auto names = [&db] {
+            QStringList out;
+            for (const HostRecord &h : db.hosts())
+                out << h.name;
+            return out.join(QLatin1Char(' '));
+        };
+        const qint64 a = add("a"), b = add("b"), c = add("c");
+        QCOMPARE(names(), QStringLiteral("a b c"));
+        QVERIFY(db.setHostOrder({c, a, b}));
+        QCOMPARE(names(), QStringLiteral("c a b"));
+        add("d"); // a new one goes last
+        QCOMPARE(names(), QStringLiteral("c a b d"));
     }
 };
 

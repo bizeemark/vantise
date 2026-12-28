@@ -99,6 +99,20 @@ QSize encStreamSize(const Json &enc, const char *stream)
 }
 } // namespace
 
+DeviceOrderModel::DeviceOrderModel(DeviceManager *devices)
+    : QSortFilterProxyModel(devices), m_devices(devices)
+{
+    setSourceModel(devices);
+    sort(0);
+}
+
+bool DeviceOrderModel::lessThan(const QModelIndex &a, const QModelIndex &b) const
+{
+    const int ra = m_devices->hostRank(a.data(DeviceManager::HostIdRole).toLongLong());
+    const int rb = m_devices->hostRank(b.data(DeviceManager::HostIdRole).toLongLong());
+    return ra != rb ? ra < rb : a.row() < b.row();
+}
+
 DeviceManager::DeviceManager(Database *db, CredentialStore *credentials, QObject *parent)
     : QAbstractListModel(parent), m_db(db), m_credentials(credentials)
 {
@@ -112,7 +126,9 @@ DeviceManager::DeviceManager(Database *db, CredentialStore *credentials, QObject
         e.online = rec.kind == QLatin1String("stream");
         e.status = e.online ? tr("ready") : tr("connecting…");
         m_entries.append(e);
+        m_hostOrder.append(rec.id);
     }
+    m_ordered = new DeviceOrderModel(this);
     // Prime credentials + refresh status for stored camera/NVR devices on startup
     // (also enumerates NVR channels and loads passwords into memory).
     QSet<qint64> validated;
@@ -2851,10 +2867,40 @@ void DeviceManager::setRotationOverride(int row, int degrees)
 QVariantList DeviceManager::hostIds() const
 {
     QVariantList ids;
-    for (const Entry &e : m_entries)
-        if (!ids.contains(e.rec.id))
-            ids.append(e.rec.id);
+    for (const QVariant &row : orderedRows()) {
+        const qint64 id = m_entries.at(row.toInt()).rec.id;
+        if (!ids.contains(id))
+            ids.append(id);
+    }
     return ids;
+}
+
+QVariantList DeviceManager::orderedRows() const
+{
+    QVariantList rows;
+    for (int i = 0; i < m_ordered->rowCount(); ++i)
+        rows.append(m_ordered->mapToSource(m_ordered->index(i, 0)).row());
+    return rows;
+}
+
+void DeviceManager::moveHost(qint64 hostId, qint64 beforeHostId)
+{
+    QVector<qint64> order;
+    for (const QVariant &id : hostIds())
+        order.append(id.toLongLong());
+    const QVector<qint64> old = order;
+    if (hostId == beforeHostId || !order.removeOne(hostId))
+        return;
+    const int at = order.indexOf(beforeHostId);
+    order.insert(at < 0 ? order.size() : at, hostId);
+    if (order == old)
+        return;
+    // Still reorder if saving fails; it just won't outlast this run.
+    if (!m_db->setHostOrder(order))
+        qCWarning(lcCore) << "Couldn't save the device order:" << m_db->lastError();
+    m_hostOrder = order;
+    m_ordered->invalidate();
+    emit orderChanged();
 }
 
 void DeviceManager::toggleLight(int row)

@@ -90,9 +90,7 @@ Item {
                 seen[r] = true;
             s.push(r);
         }
-        var free = [];
-        for (var d = 0; d < Devices.count; ++d)
-            if (!seen[d]) free.push(d);
+        var free = Devices.orderedRows().filter((d) => !seen[d]);   // in sidebar order
         for (i = 0; i < s.length && free.length > 0; ++i)
             if (s[i] < 0) s[i] = free.shift();
         paneSlots = s;
@@ -265,6 +263,11 @@ Item {
             else
                 page.applyWanted();
             page.applyPendingAudio();
+        }
+        // Panes the user hasn't arranged follow the sidebar's order.
+        function onOrderChanged() {
+            if (page.layoutRestored)
+                page.applyWanted();
         }
         function onModelReset() {
             page.audioIndex = -1; // restoreLayout() picks the saved camera up again

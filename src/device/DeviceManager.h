@@ -13,6 +13,7 @@
 #include <QHash>
 #include <QSet>
 #include <QSize>
+#include <QSortFilterProxyModel>
 #include <QTimer>
 #include <QMutex>
 
@@ -42,6 +43,24 @@ class ReolinkHttpClient;
 
 namespace rl {
 
+class DeviceManager;
+
+// The devices in the user's order (dragged in the sidebar), for lists that
+// show them. Rows everywhere else stay DeviceManager's own, which reordering
+// leaves alone: streams, searches and open pages all hold on to a row.
+class DeviceOrderModel : public QSortFilterProxyModel
+{
+    Q_OBJECT
+public:
+    explicit DeviceOrderModel(DeviceManager *devices);
+
+protected:
+    bool lessThan(const QModelIndex &a, const QModelIndex &b) const override;
+
+private:
+    DeviceManager *m_devices;
+};
+
 // The device tree behind the sidebar: hosts from the database, exposed to QML.
 // Adding a camera/NVR validates it over the HTTP-CGI API on a worker thread
 // (Login + GetDevInfo + GetEnc) and fills in name/model/codec. Credentials live
@@ -51,6 +70,9 @@ class DeviceManager : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    // The same devices in the user's order. Its row numbers are its own: get a
+    // device row with rowOfHostChannel().
+    Q_PROPERTY(QAbstractItemModel *ordered READ ordered CONSTANT)
     // Bumps whenever a camera's remote storage folder or layout changes.
     Q_PROPERTY(int remoteStorageRevision READ remoteStorageRevision NOTIFY remoteStorageChanged)
     // Bumps whenever a device's onboard storage becomes known (onboardStorageAt).
@@ -168,8 +190,20 @@ public:
     // plus lightOn, effective lightType, and raw reportedLightType. capLight is
     // true only for positively established physical visible illumination.
     Q_INVOKABLE QVariantMap cameraInfo(int row) const;
-    // Distinct host ids in list order (NVRs and standalone cameras), for grouping.
+    // Distinct host ids (NVRs and standalone cameras) in the user's order.
     Q_INVOKABLE QVariantList hostIds() const;
+    QAbstractItemModel *ordered() const { return m_ordered; }
+    // Device rows in the user's order.
+    Q_INVOKABLE QVariantList orderedRows() const;
+    // Move a host (an NVR with all its cameras) to before another one, or to
+    // the end (-1), and remember the order.
+    Q_INVOKABLE void moveHost(qint64 hostId, qint64 beforeHostId);
+    // Where a host sorts; ones not placed yet (just added) go last.
+    int hostRank(qint64 hostId) const
+    {
+        const int i = m_hostOrder.indexOf(hostId);
+        return i < 0 ? m_hostOrder.size() : i;
+    }
 
     // Live controls (channel 0). Fire-and-forget on the worker pool.
     Q_INVOKABLE void ptzMove(int row, const QString &op, int speed = 32);
@@ -377,6 +411,7 @@ public:
 
 signals:
     void countChanged();
+    void orderChanged();
     void deviceError(const QString &addr, const QString &message);
     // Outcome of testDevice. problem is "", "transport", "auth", "locked" or
     // "protocol" so the dialog can phrase the failure usefully.
@@ -601,6 +636,9 @@ private:
     // Weak: the StreamPlayer owns the client's lifetime.
     std::weak_ptr<BaichuanClient> m_playbackClient;
     int m_playbackRow = -1;
+
+    QVector<qint64> m_hostOrder;    // the user's order, by host id
+    DeviceOrderModel *m_ordered = nullptr;
 };
 
 } // namespace rl

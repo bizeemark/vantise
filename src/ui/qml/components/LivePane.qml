@@ -478,7 +478,9 @@ Rectangle {
 
     // ---- Name + zoom badge -------------------------------------------------
     Rectangle {
-        visible: root.hasSource && (player.state === StreamPlayer.Streaming || root.batterySleeping
+        // With names turned off (Settings → General) it still shows the zoom.
+        visible: (App.showCameraNames || root.zoom > 1.01)
+                 && root.hasSource && (player.state === StreamPlayer.Streaming || root.batterySleeping
                                     || root.showingStale)
         anchors.top: parent.top
         anchors.left: parent.left
@@ -491,7 +493,7 @@ Rectangle {
             id: nameRow
             anchors.centerIn: parent
             spacing: 6
-            Text { text: root.label; color: "white"; font.pixelSize: 11 }
+            Text { visible: App.showCameraNames; text: root.label; color: "white"; font.pixelSize: 11 }
             Text {
                 visible: root.zoom > 1.01
                 text: root.zoom.toFixed(1) + "×"
